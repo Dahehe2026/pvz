@@ -80,6 +80,13 @@ const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripl
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.10', d:'2026.12.01', brief:'僵尸全面加强 · 植物降射速', items:[
+    '所有植物射速统一下调 22%，输出明显变慢',
+    '僵尸血量成长上调：第 100 波约 6.8 倍血，第 200 波约 11.4 倍血',
+    '僵尸移速上调：基础 1.18 倍，第 100 波约 2.5 倍、第 200 波约 3.5 倍',
+    '全体僵尸自带 10% 基础护甲，刀盾升到 45%、深海仓 40%、时空仓 34%',
+    '新增在线版与版本归档：dahehe2026.github.io/pvz，历版可回看'
+  ]},
   { v:'v3.9', d:'2026.12.01', brief:'200 关 · 夜间加速 · 两种点石仓', items:[
     '总关卡从 100 关扩到 200 关，第 200 波两只僵王压阵',
     '夜间僵尸移速 +28%，波次间隔缩短 18%，出动更密',
@@ -305,7 +312,8 @@ const DAYPARTS = {
   dawn:  { name:'清晨', tint:'rgba(150,220,255,0.13)' }
 };
 function weatherDef(){ return WEATHERS[state.weather] || WEATHERS.clear; }
-function atkMul(){ return weatherDef().atk * (state.dayPart === 'dawn' ? 1.12 : 1); }   // <1 表示攻击变慢
+// v3.10：所有植物射速整体下调 22%（0.78 为全局射速系数）
+function atkMul(){ return 0.78 * weatherDef().atk * (state.dayPart === 'dawn' ? 1.12 : 1); }   // <1 表示攻击变慢
 function zSpdMul(){
   // 夜间僵尸活跃度飙升：移动速度 +28%（原来只有 +10%）
   return weatherDef().zSpd * (state.dayPart === 'night' ? 1.28 : 1);
@@ -489,8 +497,8 @@ function pushZombie(t, opt){
   const def = ZTYPES[t] || ZTYPES.normal;
   const c = (opt && opt.col !== undefined) ? opt.col : Math.floor(Math.random()*COLS);
 
-  // 200 波曲线：次线性增长，第 100 波约 4.4 倍血 / 1.8 倍速，第 200 波约 6.9 倍血 / 2.3 倍速
-  const hpMul = 1 + Math.pow(wv, 0.80)*0.085;
+  // 200 波曲线：第 100 波约 6.8 倍血 / 2.5 倍速，第 200 波约 11.4 倍血 / 3.5 倍速（v3.10 上调）
+  const hpMul = 1 + Math.pow(wv, 0.85)*0.115;
   // 巨人 / 僵王 / 伴舞血量不吃波次加成
   const noMul = (t === 'gargantuar' || t === 'zomboss' || t === 'backup');
   const zHp = (t === 'tractor') ? 9999 : (noMul ? def.hp : def.hp*hpMul);
@@ -506,7 +514,7 @@ function pushZombie(t, opt){
     x: (opt && opt.x !== undefined) ? opt.x : GRIDX + c*CELLW + CELLW/2 + rnd(-CELLW*0.16, CELLW*0.16),
     hp: zHp,
     maxHp: zHp,
-    speed: t === 'tractor' ? def.speed : def.speed*1.10*(1 + Math.pow(wv, 0.7)*0.032),
+    speed: t === 'tractor' ? def.speed : def.speed*1.18*(1 + Math.pow(wv, 0.7)*0.045),
     dmg: def.dmg,
     size: def.size,
     color: def.color,
@@ -515,7 +523,7 @@ function pushZombie(t, opt){
     summonCd: t === 'dancer' ? 2800 : 0,
     zapCd: t === 'newenergy' ? 2600 : 0,
     zapFx: 0,
-    armor: def.armor || 0,          // 护甲减伤比例（刀盾僵尸 0.35）
+    armor: Math.min(0.50, (def.armor || 0) + 0.10),   // v3.10：全体僵尸自带 10% 基础护甲，刀盾/点石仓再叠加
     shootCd: t === 'soldier' ? 1300 : 0,
     nameT: (t === 'deepsea' || t === 'timespace') ? 2600 : 0,   // 出场时头顶浮出名称的计时
     muzzle: 0,                      // 特种兵枪口火光
@@ -3887,7 +3895,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.9  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.10  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
