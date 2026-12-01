@@ -94,6 +94,14 @@ const ATKB = 0.85;    // 一次性爆发植物（玉米炮/辣椒/窝瓜/闪电/
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.19', d:'2026.12.01', brief:'炒鸡蛋 360° 修正 · 游戏内菜单', items:[
+    '炒鸡蛋打不着僵尸已修：原来只用一个半径 35 像素的圆判僵尸脚底，子弹从身上过全算没中，改成覆盖全身的矩形判定',
+    '炒鸡蛋炸开改成真正的 360°：黄金角均匀铺开，56 颗全向喷射，不再只朝上散',
+    '单发伤害 32 → 46（×ATKM 后约 28.5），冷却 20 秒 → 16 秒',
+    '子弹绘制去掉每颗的阴影模糊，56 颗同时飞不掉帧',
+    '新增游戏内菜单（点右上角暂停键）：存档、读档、排名、说明、复位重开、退出到开始',
+    '存档写在本机浏览器里，退出后回首页可点「读取存档」接着打；排名记录最好 10 局成绩'
+  ]},
   { v:'v3.18', d:'2026.12.01', brief:'50 关 · 灭霸单数关常驻', items:[
     '总关卡 36 关 → 50 关，第 50 波压阵僵王',
     '灭霸不再只蹲第 30 波，改成所有单数关（1、3、5 … 49）都会出现',
@@ -218,6 +226,8 @@ const CHANGELOG = [
 let state, started = false;
 let logOpen = false, logPage = 0;          // 更新日志面板是否打开 / 当前翻到第几页
 let logBtn = { x:0, y:0, w:0, h:0 };       // 开始界面"查看全部更新"按钮的命中区域
+let menuBtns = [];                          // v3.19 菜单按钮命中区
+let loadBtn = { x:0, y:0, w:0, h:0 };       // 开始界面"读取存档"按钮
 
 function newGame(){
   started = false;
@@ -283,6 +293,9 @@ function newGame(){
   eggBombs: [],       // 炒鸡蛋升空/爆炸中的本体
   eggShots: [],       // 炒鸡蛋炸出来的环形豌豆
   thanosTalk: null,   // 灭霸与植物的对话状态
+  menu: null,         // v3.19 暂停菜单子页：null / 'rank' / 'help'
+  tipText: '',
+  tipUntil: 0,
   thanosWave: 0,      // 灭霸已经出过场的波次
     shells: [],         // 玉米加农炮的炮弹
     ultraFx: 0,         // 奥特曼出场特效
@@ -826,7 +839,7 @@ function update(dt){
       if (p.eggCd === undefined) p.eggCd = 1600;
       p.eggCd -= dt;
       if (p.eggCd <= 0){
-        p.eggCd = 20000;
+        p.eggCd = 16000;
         state.eggBombs.push({
           x: W/2, y: H - CARDH - CELLH*0.45,
           ty: GRIDY + (H - CARDH - GRIDY) * 0.46,
@@ -1346,7 +1359,7 @@ function update(dt){
       state.zombies.splice(i,1);
       state.baseHp--;
       state.shake = 8;
-      if (state.baseHp <= 0){ state.over = true; state.win = false; SFX.lose(); }
+      if (state.baseHp <= 0){ state.over = true; state.win = false; SFX.lose(); pushRank(false); }
     }
   }
 
@@ -1601,7 +1614,7 @@ function update(dt){
   }
   // 通关：第 200 波打完、场上清空
   if (state.wave >= WMAX && state.pending <= 0 && state.zombies.filter(function(z){return !z.ally;}).length === 0 && !state.over){
-    state.over = true; state.win = true; SFX.win();
+    state.over = true; state.win = true; SFX.win(); pushRank(true);
     buildDance();
     winBgm = true; bgmOn = true; bgmIdx = 0;
     if (AC) bgmNext = AC.currentTime + 0.05;
@@ -1686,19 +1699,19 @@ function update(dt){
         eb.y = eb.ty;
         eb.phase = 'burst';
         eb.t = 0;
-        for (let r=0;r<ROWS;r++){
-          const n = 5 + Math.floor(Math.random()*2);   // 每排 5 或 6 颗
-          const yOff = (r - (ROWS-1)/2) * CELLH * 0.55;
-          for (let k=0;k<n;k++){
-            const spread = (n === 1 ? 0 : (k/(n-1) - 0.5)) * Math.PI * 1.9;
-            const ang = -Math.PI/2 + spread + rnd(-0.10, 0.10);
-            const spd = 300 + Math.random()*170;
-            state.eggShots.push({
-              row: r, x: eb.x, y: eb.y + yOff,
-              vx: Math.cos(ang)*spd, vy: Math.sin(ang)*spd,
-              dmg: 32*ATKM, life: 2400, t: 0
-            });
-          }
+        // v3.19：真 360°，黄金角均匀铺开，56 颗（8 排 × 7），够密又不卡
+        const EGGSHOTS = 56;
+        const GOLDEN = Math.PI * (3 - Math.sqrt(5));
+        const baseAng = Math.random() * Math.PI * 2;
+        for (let i=0;i<EGGSHOTS;i++){
+          const ang = baseAng + i * GOLDEN;
+          const spd = 300 + (i % 6) * 22;     // 300~410，分层速度，避免叠成一圈
+          state.eggShots.push({
+            row: Math.floor(i / 7),
+            x: eb.x, y: eb.y,
+            vx: Math.cos(ang)*spd, vy: Math.sin(ang)*spd,
+            dmg: 46*ATKM, life: 2200, t: 0
+          });
         }
         burst(eb.x, eb.y, '#ffe082', 26, 5.2);
         burst(eb.x, eb.y, '#fff8e1', 18, 4.2);
@@ -1720,7 +1733,9 @@ function update(dt){
     let hit = false;
     for (const z of state.zombies){
       if (z.ally) continue;
-      if (Math.hypot(z.x-b.x, z.y-b.y) < CELLH*0.46){
+      // v3.19：z.y 是脚底，原来只用一个 35px 圆判腿部，子弹从身上/头顶过全漏
+      const dx = b.x - z.x, dy = b.y - z.y;
+      if (Math.abs(dx) < CELLW*0.48 && dy > -CELLH*1.18 && dy < CELLH*0.38){
         z.hp -= b.dmg*(1-effArmor(z));
         z.hurt = 1;
         burst(b.x, b.y, '#a8e063', 4, 1.5);
@@ -2007,6 +2022,232 @@ function drawWallnut(x,y,s,alpha,hpRatio){
 
 /* 特殊植物（爸爸补种专用）绘制 */
 /* 小西红柿：陶土花盆里的一棵红色小番茄，果实三颗 */
+/* ================= v3.19 存档 · 排名 · 菜单 ================= */
+const SAVE_KEY = 'pvz_save_v1';
+const RANK_KEY = 'pvz_rank_v1';
+let saveFlag = false, saveFlagAt = 0;
+
+function hasSave(){
+  const now = Date.now();
+  if (now - saveFlagAt > 400){
+    saveFlagAt = now;
+    try { saveFlag = !!localStorage.getItem(SAVE_KEY); } catch(e){ saveFlag = false; }
+  }
+  return saveFlag;
+}
+
+function tip(txt, ms){ state.tipText = txt; state.tipUntil = Date.now() + (ms || 2000); }
+
+function saveGame(){
+  const g = [];
+  for (let r=0;r<ROWS;r++){
+    g.push(state.grid[r].map(function(p){
+      return p ? { key:p.key, hp:p.hp, maxHp:p.maxHp, timer:p.timer||0 } : null;
+    }));
+  }
+  const d = {
+    v:1,
+    wave: state.wave, sun: state.sun,
+    baseHp: state.baseHp, baseMaxHp: state.baseMaxHp,
+    noLossWaves: state.noLossWaves || 0, time: state.time,
+    grid: g, cooldown: Object.assign({}, state.cooldown),
+    cards: state.cards.slice(),
+    cardsUntil: state.cardsUntil || 0,
+    gundamUntil: state.gundamUntil || 0,
+    savedAt: Date.now()
+  };
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify(d));
+    saveFlag = true; saveFlagAt = 0;
+    tip('已存档 · 第 ' + Math.max(1, state.wave) + ' 波 · 阳光 ' + state.sun);
+    SFX.summon();
+  } catch(e){
+    tip('存档失败：浏览器不让写本地存储');
+  }
+}
+
+function loadGame(){
+  let raw = null;
+  try { raw = localStorage.getItem(SAVE_KEY); } catch(e){}
+  if (!raw){ tip('没有找到存档'); return; }
+  let d = null;
+  try { d = JSON.parse(raw); } catch(e){}
+  if (!d || !d.grid){ tip('存档损坏，读不出来'); return; }
+
+  newGame();
+  started = true;
+  state.wave = Math.max(1, d.wave || 1);
+  state.sun = (d.sun === undefined) ? 100 : d.sun;
+  state.baseHp = d.baseHp || 5;
+  state.baseMaxHp = d.baseMaxHp || 5;
+  state.noLossWaves = d.noLossWaves || 0;
+  state.cardsUntil = d.cardsUntil || 0;
+  state.gundamUntil = d.gundamUntil || 0;
+  if (d.cards && d.cards.length) state.cards = d.cards.slice();
+  state.cooldown = d.cooldown || {};
+
+  for (let r=0;r<ROWS;r++){
+    for (let c=0;c<COLS;c++){
+      const sp = d.grid[r] && d.grid[r][c];
+      if (!sp || !PLANTS[sp.key]) continue;
+      const def = PLANTS[sp.key];
+      state.grid[r][c] = {
+        key: sp.key, r:r, c:c,
+        hp: sp.hp || def.hp, maxHp: sp.maxHp || def.hp,
+        timer: sp.timer || 0, shootCd: 0,
+        born: 0, flash: 0, stun: 0, burstGlow: 0
+      };
+    }
+  }
+  state.waveTimer = 5000;
+  state.phaseBanner = 1;
+  state.paused = false;
+  state.menu = null;
+  state.over = false;
+  state.win = false;
+  state.zombies.length = 0;
+  state.bullets.length = 0;
+  state.eggShots.length = 0;
+  state.eggBombs.length = 0;
+  state.runners.length = 0;
+  state.thanosTalk = null;
+  state.thanosWave = 0;
+  state.pending = 0;
+  tip('已读档 · 第 ' + state.wave + ' 波');
+  initAudio(); startBGM();
+}
+
+function readRank(){
+  try { return JSON.parse(localStorage.getItem(RANK_KEY) || '[]'); } catch(e){ return []; }
+}
+function pushRank(win){
+  const arr = readRank();
+  arr.push({ wave: state.wave, win: !!win, base: state.baseHp, date: Date.now() });
+  arr.sort(function(a,b){
+    if (!!b.win !== !!a.win) return (b.win ? 1 : 0) - (a.win ? 1 : 0);
+    return b.wave - a.wave;
+  });
+  try { localStorage.setItem(RANK_KEY, JSON.stringify(arr.slice(0,10))); } catch(e){}
+}
+function clearRank(){
+  try { localStorage.removeItem(RANK_KEY); } catch(e){}
+}
+
+function doMenu(id){
+  SFX.shoot();
+  if (id === 'resume'){
+    state.paused = false; state.menu = null;
+    if (AC && !muted){ bgmOn = true; bgmNext = AC.currentTime + 0.08; }
+    return;
+  }
+  if (id === 'save'){ saveGame(); return; }
+  if (id === 'load'){ loadGame(); return; }
+  if (id === 'rank'){ state.menu = 'rank'; return; }
+  if (id === 'help'){ state.menu = 'help'; return; }
+  if (id === 'back'){ state.menu = null; return; }
+  if (id === 'clearrank'){ clearRank(); tip('排名已清空', 1600); return; }
+  if (id === 'reset'){
+    newGame();
+    started = true;
+    state.menu = null;
+    initAudio(); startBGM();
+    return;
+  }
+  if (id === 'exit'){
+    started = false;
+    state.paused = false;
+    state.menu = null;
+    state.over = false;
+    bgmOn = false;
+    return;
+  }
+}
+
+function menuBtn(x, y, w, h, label, id, rgb, dim){
+  ctx.fillStyle = dim ? 'rgba(255,255,255,0.06)' : 'rgba(' + rgb.join(',') + ',0.28)';
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 11); ctx.fill();
+  ctx.strokeStyle = dim ? 'rgba(255,255,255,0.10)' : 'rgba(' + rgb.join(',') + ',0.78)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, 11); ctx.stroke();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = dim ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.95)';
+  ctx.font = 'bold 15px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText(label, x + w/2, y + h/2 + 1);
+  if (!dim) menuBtns.push({ id:id, x:x, y:y, w:w, h:h });
+}
+
+function drawRankPanel(){
+  const arr = readRank();
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffd54f';
+  ctx.font = 'bold 17px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('最好成绩', W/2, TOPBAR + 104);
+
+  if (!arr.length){
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.font = '13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('还没有记录，先打一局', W/2, TOPBAR + 146);
+  } else {
+    let y = TOPBAR + 142;
+    for (let i=0;i<arr.length && i<10;i++){
+      const r = arr[i];
+      const d = new Date(r.date || Date.now());
+      const ds = (d.getMonth()+1) + '/' + d.getDate();
+      ctx.textAlign = 'left';
+      ctx.fillStyle = (i === 0) ? '#ffd54f' : 'rgba(255,255,255,0.72)';
+      ctx.font = 'bold 13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText((i+1) + '.', W*0.14, y);
+      ctx.fillText(r.win ? '通关 50 波' : ('第 ' + Math.max(1,r.wave) + ' 波'), W*0.14 + 26, y);
+      ctx.textAlign = 'right';
+      ctx.fillStyle = 'rgba(255,255,255,0.38)';
+      ctx.font = '11px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(ds, W*0.86, y);
+      y += 21;
+    }
+  }
+
+  const bw = 108, bh = 36, gap = 14;
+  const by = Math.min(H - CARDH - 70, TOPBAR + 142 + 10*21 + 16);
+  menuBtn(W/2 - bw - gap/2, by, bw, bh, '清空记录', 'clearrank', [200,110,90]);
+  menuBtn(W/2 + gap/2, by, bw, bh, '返回', 'back', [90,180,140]);
+}
+
+function drawHelpPanel(){
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#a5f0a5';
+  ctx.font = 'bold 17px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+  ctx.fillText('怎么玩', W/2, TOPBAR + 100);
+
+  const lines = [
+    '点下方卡片选植物，再点草坪种下去',
+    '僵尸从上面下来，守住底部 5 颗家园',
+    '阳光：天上会掉，向日葵也会产',
+    '',
+    '炒鸡蛋：第 8 张卡，种下去先飞起来，',
+    '飞到全图正中炸开，360° 撒一圈豌豆',
+    '',
+    '灭霸：每个单数关都来，先跟植物吵两句，',
+    '吵完就掉头走人，不会真推家',
+    '',
+    '存档：随时暂停点「存档」，退出后',
+    '回首页点「读取存档」接着打'
+  ];
+  let y = TOPBAR + 140;
+  for (const t of lines){
+    ctx.textAlign = 'center';
+    ctx.fillStyle = t.indexOf('炒鸡蛋') === 0 || t.indexOf('灭霸') === 0 || t.indexOf('存档') === 0
+      ? 'rgba(175,240,190,0.95)' : 'rgba(255,255,255,0.66)';
+    ctx.font = (t.indexOf('炒鸡蛋') === 0 || t.indexOf('灭霸') === 0 || t.indexOf('存档') === 0)
+      ? 'bold 12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif'
+      : '12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    if (t) ctx.fillText(t, W/2, y);
+    y += 19;
+  }
+
+  const bw = 108, bh = 36;
+  menuBtn(W/2 - bw/2, Math.min(H - CARDH - 70, y + 10), bw, bh, '返回', 'back', [90,180,140]);
+}
+
 /* ===== v3.17 炒鸡蛋盘子 ===== */
 function drawEgg(x,y,s,alpha){
   ctx.save();
@@ -4615,16 +4856,16 @@ function draw(){
       ctx.restore();
     }
   }
+  ctx.save();
   for (const b of state.eggShots){
-    ctx.save();
-    ctx.shadowBlur = 11; ctx.shadowColor = '#8bc34a';
+    ctx.fillStyle = '#7fbf3f';
+    ctx.beginPath(); ctx.arc(b.x, b.y, 5.1, 0, Math.PI*2); ctx.fill();
     ctx.fillStyle = '#a8e063';
-    ctx.beginPath(); ctx.arc(b.x, b.y, 4.6, 0, Math.PI*2); ctx.fill();
-    ctx.shadowBlur = 0;
-    ctx.fillStyle = '#d7f5a8';
-    ctx.beginPath(); ctx.arc(b.x-1.2, b.y-1.2, 1.7, 0, Math.PI*2); ctx.fill();
-    ctx.restore();
+    ctx.beginPath(); ctx.arc(b.x, b.y, 4.2, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#e2ffb0';
+    ctx.beginPath(); ctx.arc(b.x-1.2, b.y-1.2, 1.6, 0, Math.PI*2); ctx.fill();
   }
+  ctx.restore();
   // 小西红柿召来的冲锋人物
   for (const rn of state.runners) drawRunner(rn);
 
@@ -4741,7 +4982,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.18  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.19  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
@@ -4783,20 +5024,66 @@ function draw(){
     ctx.font = 'bold 12px -apple-system,"PingFang SC",sans-serif';
     ctx.fillText('查看全部更新  ›', W/2, by2 + bh2/2 + 0.5);
     logBtn = { x:bx2, y:by2, w:bw2, h:bh2 };
+
+    // v3.19 有存档时，下面再给一个"读取存档"
+    if (hasSave()){
+      const bw4 = 132, bh4 = 26, bx4 = W/2 - bw4/2, by4 = by2 + bh2 + 9;
+      ctx.fillStyle = 'rgba(80,150,220,0.20)';
+      ctx.beginPath(); ctx.roundRect(bx4, by4, bw4, bh4, 13); ctx.fill();
+      ctx.strokeStyle = 'rgba(130,200,255,0.55)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.roundRect(bx4, by4, bw4, bh4, 13); ctx.stroke();
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(170,220,255,0.95)';
+      ctx.font = 'bold 12px -apple-system,"PingFang SC",sans-serif';
+      ctx.fillText('读取存档  ›', W/2, by4 + bh4/2 + 0.5);
+      loadBtn = { x:bx4, y:by4, w:bw4, h:bh4 };
+    } else {
+      loadBtn = { x:0, y:0, w:0, h:0 };
+    }
   }
   if (state.paused && !state.over){
-    ctx.fillStyle = 'rgba(0,0,0,0.66)';
+    menuBtns = [];
+    ctx.fillStyle = 'rgba(6,10,8,0.88)';
     ctx.fillRect(0,0,W,H);
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+
     ctx.fillStyle = '#a5f0a5';
-    ctx.font = 'bold 30px -apple-system,sans-serif';
-    ctx.fillText('已暂停', W/2, H*0.42);
-    ctx.fillStyle = 'rgba(255,255,255,0.75)';
-    ctx.font = '15px -apple-system,sans-serif';
-    ctx.fillText('点屏幕继续', W/2, H*0.42+38);
-    ctx.fillStyle = 'rgba(255,255,255,0.42)';
-    ctx.font = '12px -apple-system,sans-serif';
-    ctx.fillText('第 ' + Math.max(1,state.wave) + ' / ' + WMAX + ' 波 · 阳光 ' + state.sun, W/2, H*0.42+72);
+    ctx.font = 'bold 23px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('游戏菜单', W/2, TOPBAR + 42);
+    ctx.fillStyle = 'rgba(255,255,255,0.50)';
+    ctx.font = '12px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+    ctx.fillText('第 ' + Math.max(1,state.wave) + ' / ' + WMAX + ' 波  ·  阳光 ' + state.sun +
+                 '  ·  家园 ' + Math.max(0,state.baseHp) + '/' + state.baseMaxHp, W/2, TOPBAR + 68);
+
+    if (state.menu === 'rank'){
+      drawRankPanel();
+    } else if (state.menu === 'help'){
+      drawHelpPanel();
+    } else {
+      const items = [
+        { id:'resume', t:'继续游戏',      c:[85,200,125] },
+        { id:'save',   t:'存档',          c:[75,150,215] },
+        { id:'load',   t:'读档',          c:[75,150,215], dim: !hasSave() },
+        { id:'rank',   t:'排名',          c:[205,170,70] },
+        { id:'help',   t:'说明',          c:[150,150,155] },
+        { id:'reset',  t:'复位（重开）',  c:[215,135,60] },
+        { id:'exit',   t:'退出到开始',    c:[205,85,85] }
+      ];
+      const bw = Math.min(238, W*0.68), bh = 41, gap = 9;
+      const total = items.length*bh + (items.length-1)*gap;
+      let y = Math.max(TOPBAR + 88, H*0.5 - total/2);
+      for (const it of items){
+        menuBtn(W/2 - bw/2, y, bw, bh, it.t, it.id, it.c, it.dim);
+        y += bh + gap;
+      }
+    }
+
+    if (state.tipUntil && Date.now() < state.tipUntil){
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.font = 'bold 13px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif';
+      ctx.fillText(state.tipText, W/2, H - CARDH - 26);
+    }
   }
   if (state.over){
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -5143,6 +5430,11 @@ function handleTouch(px, py){
       logOpen = false;
       return;
     }
+    // v3.19 读取存档按钮优先
+    if (loadBtn.w > 0 && px >= loadBtn.x && px <= loadBtn.x+loadBtn.w && py >= loadBtn.y && py <= loadBtn.y+loadBtn.h){
+      loadGame();
+      return;
+    }
     // 下半部分（版本更新区）→ 打开更新日志；上半部分 → 开始游戏
     if (py > H*0.58){
       logOpen = true; logPage = 0; return;
@@ -5166,10 +5458,15 @@ function handleTouch(px, py){
     else if (AC && !muted){ bgmOn = true; bgmNext = AC.currentTime + 0.08; }
     return;
   }
-  // 暂停中：点任意处继续
+  // 暂停中：只认菜单按钮
   if (state.paused){
-    state.paused = false;
-    if (AC && !muted){ bgmOn = true; bgmNext = AC.currentTime + 0.08; }
+    for (let i=0;i<menuBtns.length;i++){
+      const b = menuBtns[i];
+      if (px >= b.x && px <= b.x+b.w && py >= b.y && py <= b.y+b.h){
+        doMenu(b.id);
+        return;
+      }
+    }
     return;
   }
 
