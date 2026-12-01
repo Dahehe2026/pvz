@@ -64,7 +64,7 @@ const PLANTS = {
   cherry:     { name:'樱桃', cost:150, hp:300,  cd:22000, color:'#e53935' },
   tripleice:  { name:'三冰', cost:350, hp:300,  cd:16000, color:'#29b6f6' },
   /* 小西红柿：种在花盆里，每 10 秒从本列召唤一位特殊人物直线冲锋 */
-  tomato:     { name:'小西红柿', cost:125, hp:320, cd:12000, color:'#e8453c' },
+  tomato:     { name:'小西红柿', cost:200, hp:320, cd:12000, color:'#e8453c' },
   // 以下为爸爸补种专用的特殊植物，平时不出现在卡片栏（爸爸可临时换进卡片栏）
   squash:    { name:'窝瓜',   cost:25,  hp:400,  cd:18000, color:'#8bc34a', special:true },
   tallnut:   { name:'高坚果', cost:50,  hp:8000, cd:22000, color:'#a1887f', special:true },
@@ -85,8 +85,13 @@ const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripl
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
-  { v:'v3.13', d:'2026.12.01', brief:'小西红柿 · 召唤冲锋', items:[
-    '新增植物「小西红柿」：125 阳光，种在陶土花盆里，红色三颗果子',
+  { v:'v3.14', d:'2026.12.01', brief:'冲锋减速 · 各报名号 · 提价', items:[
+    '小西红柿召唤的人物冲锋速度从 460 降到 150 像素/秒，全屏跑完约 5 秒，看得清',
+    '每位冲锋人物头顶挂上自己的名字牌：广志、美伢、胖虎、小夫、派大星、蟹老板',
+    '小西红柿价格从 125 提到 200，前期不再随便铺满',
+    '冲锋存活时间放宽到 9 秒，速度慢了也不会半路消失'
+  ]},
+  { v:'v3.13', d:'2026.12.01', brief:'小西红柿 · 召唤冲锋', items:[    '新增植物「小西红柿」：125 阳光，种在陶土花盆里，红色三颗果子',
     '每 10 秒从本列召唤一位人物，沿这一列直线向上冲锋',
     '召唤池六人：广志、美伢、胖虎、小夫、派大星、蟹老板，随机出场',
     '冲锋撞上僵尸造成 1600 点重击后消失，同一列只打最靠前的一只',
@@ -1569,7 +1574,7 @@ function update(dt){
   // 小西红柿召唤的冲锋人物：沿本列一路向上，撞到僵尸就造成重击并消失
   for (let i=state.runners.length-1;i>=0;i--){
     const rn = state.runners[i];
-    rn.y -= 460*dts;
+    rn.y -= 150*dts;
     rn.t += dt;
     let hit = null;
     for (const z of state.zombies){
@@ -1585,7 +1590,7 @@ function update(dt){
       state.runners.splice(i,1);
       continue;
     }
-    if (rn.y < TOPBAR - 12 || rn.t > 3200) state.runners.splice(i,1);
+    if (rn.y < TOPBAR - 12 || rn.t > 9000) state.runners.splice(i,1);
   }
 
   // 猫尾草追踪射线淡出
@@ -1942,6 +1947,23 @@ function drawRunner(rn){
     ctx.strokeStyle = '#2b2417'; ctx.lineWidth = 1;
     ctx.beginPath(); ctx.arc(0,-9.2,2.2,0.15*Math.PI,0.85*Math.PI); ctx.stroke();
   }
+  ctx.restore();
+
+  // 头顶名字牌：每个冲锋的人自己名号亮出来
+  const nm = RUNNER_NAMES[rn.who] || '';
+  ctx.save();
+  ctx.font = 'bold 8px -apple-system,"PingFang SC",sans-serif';
+  const tw = ctx.measureText(nm).width + 9;
+  const ty = rn.y - 26;
+  ctx.fillStyle = 'rgba(22,17,11,0.86)';
+  ctx.beginPath(); ctx.roundRect(rn.x - tw/2, ty, tw, 12, 3.2); ctx.fill();
+  ctx.strokeStyle = 'rgba(232,196,120,0.62)'; ctx.lineWidth = 0.7; ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(rn.x-2.6, ty+11.6); ctx.lineTo(rn.x+2.6, ty+11.6); ctx.lineTo(rn.x, ty+15);
+  ctx.closePath(); ctx.fillStyle = 'rgba(22,17,11,0.86)'; ctx.fill();
+  ctx.fillStyle = '#ffe8b4';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(nm, rn.x, ty + 6.4);
   ctx.restore();
 }
 
@@ -4346,7 +4368,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.13  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.14  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
