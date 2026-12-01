@@ -83,8 +83,24 @@ const RUNNER_NAMES = ['广志','美伢','胖虎','小夫','派大星','蟹老板
 const RUNNER_COLORS = ['#4a6fa5','#e79ab5','#f0922b','#5b8fd6','#ff8fb1','#d94a3d'];
 const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripleice','tomato'];
 
+/* ===== v3.16 全局平衡 ===== */
+const ATKM = 0.62;    // 植物攻击力系数：所有植物伤害乘这个数
+const ZDEF = 2.0;     // 僵尸防御力倍率：血量整体翻倍
+const ATKB = 0.85;    // 一次性爆发植物（玉米炮/辣椒/窝瓜/闪电/导弹/冲锋）伤害系数
+
+
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.16', d:'2026.12.01', brief:'全局平衡 · 爸爸高达常客', items:[
+    '阳光产量大幅下调：天上掉阳光从约 3.3 秒一个改成约 10 秒一个，同时在场最多 4 个（原 6）',
+    '向阳产阳光间隔 7 秒改成 13 秒',
+    '常规植物（豌豆/寒冰/三冰/仙人掌/加特林/猫尾草）攻击力乘 0.62',
+    '一次性爆发植物（玉米炮/辣椒/窝瓜/闪电/高达导弹/小西红柿冲锋）只乘 0.85，保留秒杀定位，否则后期打不动',
+    '僵尸走路速度基础倍率 1.30 提到 1.62，波次加成 0.058 提到 0.078',
+    '僵尸防御力翻倍：所有僵尸血量乘 2',
+    '爸爸改为每关 50% 概率随机来访，一次收拾最靠近家园的 5 只，15% 顺手补种后三排',
+    '高达改为每关独立 20% 概率登场，不再挂在爸爸身上'
+  ]},
   { v:'v3.15', d:'2026.12.01', brief:'三冰真三发', items:[
     '三冰射手修好：以前只往有僵尸的那一路发弹，现在只要左中右任意一路有僵尸就开火，一开火就三路同时各打 1 发',
     '三路都没僵尸时不开火，不再白耗',
@@ -241,6 +257,8 @@ function newGame(){
     noLossWaves: 0,     // 连续几关没有损失植物
     waveLostPlant: false, // 本关是否损失过植物
     dadFx: 0,           // 爸爸（蜘蛛侠）出场特效
+  dadPlan: 0,         // v3.16：本关爸爸随机来访的倒计时（0=本关不来）
+  gundamPlan: 0,      // v3.16：本关高达独立落地的倒计时（0=本关不来）
     dadKills: 0,        // 本次爸爸清掉几只 / 最后一关为削弱只数
     dadFinal: false,    // 本次是否为最后一关模式
     dadUsed: false,     // 本关爸爸是否已经来过
@@ -410,7 +428,7 @@ function hailImpact(x, y){
   let touched = false;
   for (const z of state.zombies){
     if (z.ally) continue;
-    if (Math.hypot(z.x-x, z.y-y) < CELLH*0.50){ z.hp -= 55*(1-effArmor(z)); z.hurt = 1; touched = true; }
+    if (Math.hypot(z.x-x, z.y-y) < CELLH*0.50){ z.hp -= 55*ATKM*(1-effArmor(z)); z.hurt = 1; touched = true; }
   }
   for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++){
     const p = state.grid[r][c];
@@ -444,7 +462,7 @@ function doThunder(){
     if (!z || hit.indexOf(z) >= 0) continue;
     hit.push(z);
     state.thunderX = z.x;
-    z.hp -= 1600;
+    z.hp -= 1600*ATKB;
     z.hurt = 1;
     burst(z.x, z.y, '#ffffff', 18, 4.2);
     burst(z.x, z.y, '#fff59d', 12, 3.2);
@@ -615,7 +633,7 @@ function pushZombie(t, opt){
   const hpMul = 1 + Math.pow(wv, 0.85)*0.115;
   // 巨人 / 僵王 / 伴舞血量不吃波次加成
   const noMul = (t === 'gargantuar' || t === 'zomboss' || t === 'backup');
-  const zHp = (t === 'tractor') ? 9999 : (noMul ? def.hp : def.hp*hpMul);
+  const zHp = (t === 'tractor') ? 9999 : ((noMul ? def.hp : def.hp*hpMul) * ZDEF);
   // 大个子从更靠下的位置出场，避免被顶栏切头
   const isBig = (t === 'gargantuar' || t === 'zomboss' || t === 'snowman');
 
@@ -628,7 +646,7 @@ function pushZombie(t, opt){
     x: (opt && opt.x !== undefined) ? opt.x : GRIDX + c*CELLW + CELLW/2 + rnd(-CELLW*0.16, CELLW*0.16),
     hp: zHp,
     maxHp: zHp,
-    speed: t === 'tractor' ? def.speed : def.speed*1.30*(1 + Math.pow(wv, 0.7)*0.058),
+    speed: t === 'tractor' ? def.speed : def.speed*1.62*(1 + Math.pow(wv, 0.7)*0.078),
     dmg: def.dmg,
     size: def.size,
     color: def.color,
@@ -738,7 +756,7 @@ function update(dt){
     if (p.key === 'sunflower'){
       p.timer -= dt;
       if (p.timer <= 0){
-        p.timer = 7000;
+        p.timer = 13000;
         const cc = cellCenter(r,c);
         state.suns.push({ x: cc.x + rnd(-12,12), y: cc.y - 16, vy: 95, life: 12000, val: 25, ground: cc.y + 6 });
         p.flash = 1;
@@ -793,7 +811,7 @@ function update(dt){
         if (p.jump > 420){
           for (const z of near){
             burst(z.x, z.y, '#8d6e63', 8, 2.4);
-            z.hp -= 4000; z.hurt = 1;
+            z.hp -= 4000*ATKB; z.hurt = 1;
           }
           burst(cc.x, cc.y, '#c5e1a5', 22, 4);
           burst(cc.x, cc.y, '#8bc34a', 12, 2.8);
@@ -812,10 +830,10 @@ function update(dt){
         && z.col === c
         && Math.abs(z.y - cc.y) < CELLH*0.62);
       if (near.length && p.timer > 500){
-        for (const z of near){ z.hp -= 3000; z.hurt = 1; }
+        for (const z of near){ z.hp -= 3000*ATKB; z.hurt = 1; }
         for (const z of state.zombies){
           if (z.ally) continue;
-          if (Math.abs(z.x-cc.x) < CELLW*1.15 && Math.abs(z.y-cc.y) < CELLH*1.15){ z.hp -= 1200; z.hurt = 1; }
+          if (Math.abs(z.x-cc.x) < CELLW*1.15 && Math.abs(z.y-cc.y) < CELLH*1.15){ z.hp -= 1200*ATKB; z.hurt = 1; }
         }
         burst(cc.x, cc.y, '#ffca28', 22, 4.4);
         burst(cc.x, cc.y, '#8d6e63', 14, 3.2);
@@ -834,7 +852,7 @@ function update(dt){
         for (let i=state.zombies.length-1;i>=0;i--){
           const z = state.zombies[i];
           if (z.ally) continue;
-          if (Math.abs(z.y - cc.y) < CELLH*1.05){ z.hp -= 4500; z.hurt = 1; }
+          if (Math.abs(z.y - cc.y) < CELLH*1.05){ z.hp -= 4500*ATKB; z.hurt = 1; }
         }
         for (let x=GRIDX+CELLW*0.3; x<W; x+=CELLW*0.5) burst(x, cc.y, '#ff7043', 9, 3.2);
         burst(cc.x, cc.y, '#ffd54f', 26, 5);
@@ -855,7 +873,7 @@ function update(dt){
           if (d < bd){ bd = d; best = z; }
         }
         if (best){
-          best.hp -= 70*(1-effArmor(best)); best.hurt = 1;
+          best.hp -= 70*ATKM*(1-effArmor(best)); best.hurt = 1;
           state.beams.push({ x1: cc.x, y1: cc.y-12, x2: best.x, y2: best.y, t: 280 });
           burst(best.x, best.y, '#e1bee7', 8, 2.2);
           p.shootCd = 700; p.flash = 1;
@@ -871,7 +889,7 @@ function update(dt){
         const has = state.zombies.some(z => !z.ally && z.col === c && z.y < cc.y + CELLH*0.95);
         if (has){
           const n = p.key==='gatling' ? 4 : (p.key==='repeater' ? 2 : 1);
-          const dmg = p.key==='cactus' ? 60 : (p.key==='gatling' ? 34 : 40);
+          const dmg = (p.key==='cactus' ? 60 : (p.key==='gatling' ? 34 : 40)) * ATKM;
           for (let k2=0;k2<n;k2++){
             state.bullets.push({
               x: cc.x + CELLW*0.18, y: cc.y - 4 - k2*9,
@@ -931,7 +949,7 @@ function update(dt){
             for (let i=0;i<cols.length;i++){
               state.bullets.push({
                 x: cc.x + (cols[i]-c)*CELLW, y: cc.y - 4,
-                vy: -480, dmg: 30, ice: true, col: cols[i]
+                vy: -480, dmg: 30*ATKM, ice: true, col: cols[i]
               });
             }
             p.shootCd = 500; p.flash = 1; SFX.shoot();
@@ -942,7 +960,7 @@ function update(dt){
           // 该行前方有僵尸才开火
           const has = state.zombies.some(z => !z.ally && z.col === c && z.y < cc.y + CELLH*0.95);
           if (has){
-            const dmg = p.key==='snowpea' ? 30 : 40;
+            const dmg = (p.key==='snowpea' ? 30 : 40) * ATKM;
             p.shootCd = p.key==='snowpea' ? 520 : 400;
             state.bullets.push({
               x: cc.x + CELLW*0.18, y: cc.y - 4,
@@ -963,7 +981,7 @@ function update(dt){
   }
 
   // 天上落阳光：随机落进任意格子
-  if (Math.random() < dts*0.30 && state.suns.length < 6){
+  if (Math.random() < dts*0.10 && state.suns.length < 4){
     const rr = Math.floor(rnd(1, ROWS-1));
     const ccc = Math.floor(rnd(0, COLS));
     const gx = GRIDX + ccc*CELLW + CELLW/2 + rnd(-CELLW*0.18, CELLW*0.18);
@@ -1044,7 +1062,7 @@ function update(dt){
           if (d < bd){ bd = d; best = e; }
         }
         if (best && bd < CELLH*5.5){
-          best.hp -= 320;
+          best.hp -= 320*ATKM;
           best.hurt = 1;
           burst(best.x, best.y, '#fff9c4', 8, 2.8);
           burst(best.x, best.y, '#fdd835', 5, 2.2);
@@ -1078,7 +1096,7 @@ function update(dt){
           if (e === z || e.ally) continue;
           if (Math.abs(e.x - z.x) > CELLW*0.62) continue;
           if (Math.abs(e.y - z.y) > CELLH*0.55) continue;
-          e.hp -= 700;
+          e.hp -= 700*ATKM;
           e.hurt = 1;
           hitAny = true;
           burst(e.x, e.y, '#ffffff', 5, 2.6);
@@ -1281,6 +1299,22 @@ function update(dt){
     }
   }
 
+  // v3.16：本关随机来访的爸爸与高达
+  if (state.dadPlan > 0){
+    state.dadPlan -= dt;
+    if (state.dadPlan <= 0){
+      state.dadPlan = 0;
+      if (!state.over) summonDadVisit();
+    }
+  }
+  if (state.gundamPlan > 0){
+    state.gundamPlan -= dt;
+    if (state.gundamPlan <= 0){
+      state.gundamPlan = 0;
+      if (!state.over && !state.gundamUntil) summonGundam();
+    }
+  }
+
   // 波次
   state.waveTimer -= dt;
   if (state.waveTimer <= 0 && state.wave < 200){
@@ -1292,6 +1326,9 @@ function update(dt){
     }
     state.waveLostPlant = false;
     state.dadUsed = false;   // 新一关，爸爸可以再来一次
+    // v3.16：每关 50% 概率爸爸随机来访，20% 概率高达独立落地
+    state.dadPlan = (Math.random() < 0.50) ? (2400 + Math.random()*9000) : 0;
+    state.gundamPlan = (Math.random() < 0.20 && !state.gundamUntil && state.wave >= 2) ? 1800 : 0;
     // 换卡 3 关后恢复原卡片栏
     if (state.cardsUntil && state.wave > state.cardsUntil) restoreCards();
     // 高达驻守 5 关到期撤离
@@ -1554,7 +1591,7 @@ function update(dt){
         for (let k=state.zombies.length-1;k>=0;k--){
           const z = state.zombies[k];
           if (z.ally) continue;
-          if (Math.hypot(z.x-m.x, z.y-m.y) < CELLW*1.05){ z.hp -= 1200; z.hurt = 1; }
+          if (Math.hypot(z.x-m.x, z.y-m.y) < CELLW*1.05){ z.hp -= 1200*ATKB; z.hurt = 1; }
         }
         burst(m.x, m.y, '#9fd8ff', 16, 4.4);
         burst(m.x, m.y, '#ffffff', 9, 3);
@@ -1587,7 +1624,7 @@ function update(dt){
       if (Math.abs(z.x - rn.x) < CELLW*0.44 && Math.abs(z.y - rn.y) < CELLH*0.36){ hit = z; break; }
     }
     if (hit){
-      hit.hp -= 1600;
+      hit.hp -= 1600*ATKB;
       hit.hurt = 1;
       burst(hit.x, hit.y, '#ff8a80', 14, 3.2);
       burst(hit.x, hit.y, '#fff1a8', 8, 2.2);
@@ -1630,7 +1667,7 @@ function update(dt){
         const z = state.zombies[k];
         if (z.ally) continue;
         if (Math.abs(z.x-sh.tx) < CELLW*1.7 && Math.abs(z.y-sh.ty) < CELLH*1.7){
-          z.hp -= 1500; z.hurt = 1;
+          z.hp -= 1500*ATKB; z.hurt = 1;
         }
       }
       burst(sh.tx, sh.ty, '#ffd54f', 26, 5.5);
@@ -2903,6 +2940,52 @@ function drawDance(){
 /* 爸爸（蜘蛛侠）救场：
    连续 2 关没有损失植物 + 该列除草机已用 + 僵尸到底 -> 全屏秒杀
    最后一关改为：全部僵尸掉一半血 + 小推车全部复位 */
+/* v3.16：每关 50% 概率的随机来访 —— 不清全场，只顺手收拾最靠近家园的 5 只 */
+function summonDadVisit(){
+  state.dadFx = 1;
+  state.shake = 11;
+  SFX.dad();
+  const targets = state.zombies
+    .map(function(z){ return z; })
+    .filter(function(z){ return !z.ally; })
+    .sort(function(a,b){ return b.y - a.y; })
+    .slice(0, 5);
+  let cnt = 0;
+  for (const z of targets){
+    burst(z.x, z.y, '#e53935', 9, 2.4);
+    burst(z.x, z.y, '#ffffff', 5, 1.7);
+    z.hp = 0;
+    cnt++;
+  }
+  state.dadKills = cnt;
+  state.dadPlant = 0;
+  // 15% 概率顺手把后三排空位补种
+  if (Math.random() < 0.15){
+    let planted = 0;
+    for (let r = ROWS-3; r < ROWS; r++){
+      for (let c = 0; c < COLS; c++){
+        if (state.grid[r][c]) continue;
+        const k = SPECIAL_POOL[Math.floor(Math.random()*SPECIAL_POOL.length)];
+        const def = PLANTS[k];
+        if (!def) continue;
+        const cc = cellCenter(r,c);
+        state.grid[r][c] = {
+          key:k, r, c,
+          hp: def.hp, maxHp: def.hp,
+          timer: k==='jalapeno' ? 1300 : 0,
+          shootCd: k==='cobcannon' ? 7500
+                 : ((k==='cattail'||k==='cactus'||k==='repeater'||k==='gatling') ? 400 : 0),
+          jump: 0,
+          born: 0, flash: 0, stun: 0, burstGlow: 0
+        };
+        burst(cc.x, cc.y, def.color, 7, 1.9);
+        planted++;
+      }
+    }
+    state.dadPlant = planted;
+  }
+}
+
 function summonDad(){
   const last = state.wave >= 200;
   state.dadFinal = last;
@@ -2964,10 +3047,6 @@ function summonDad(){
   if (Math.random() < 0.70) randomizeCards();
   // 爸爸登场时，有 5% 概率奥特曼一起出现
   if (Math.random() < 0.05) summonUltra();
-  // 爸爸有 8% 概率留下巨型机器人高达，驻守 3 关
-  if (Math.random() < 0.08){
-    setTimeout(function(){ if (!state.over) summonGundam(); }, 3400);
-  }
 }
 
 /* 奥特曼：给家园加满血 + 动感光波在上方三行种满土豆雷（最后一关改为僵尸掉 30% 血）*/
@@ -4373,7 +4452,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.15  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.16  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
