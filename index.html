@@ -85,6 +85,11 @@ const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripl
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.15', d:'2026.12.01', brief:'三冰真三发', items:[
+    '三冰射手修好：以前只往有僵尸的那一路发弹，现在只要左中右任意一路有僵尸就开火，一开火就三路同时各打 1 发',
+    '三路都没僵尸时不开火，不再白耗',
+    '贴墙种植时最外那一路不存在，只能打两路，这是位置代价'
+  ]},
   { v:'v3.14', d:'2026.12.01', brief:'冲锋减速 · 各报名号 · 提价', items:[
     '小西红柿召唤的人物冲锋速度从 460 降到 150 像素/秒，全屏跑完约 5 秒，看得清',
     '每位冲锋人物头顶挂上自己的名字牌：广志、美伢、胖虎、小夫、派大星、蟹老板',
@@ -913,24 +918,24 @@ function update(dt){
       if (p.shootCd <= 0){
         const cc = cellCenter(r,c);
         if (p.key === 'tripleice'){
-          // 三个头，同时打左中右三列
-          let fired = false;
-          const hitCols = [];
+          // 三冰：左中右三路只要任意一路有僵尸就开火；一旦开火，三路同时各打 1 发
+          const cols = [];
+          let anyZ = false;
           for (let dc=-1; dc<=1; dc++){
             const tc = c + dc;
-            if (tc < 0 || tc >= COLS) continue;
-            const hasZ = state.zombies.some(z => !z.ally && z.col === tc && z.y < cc.y + CELLH*0.95);
-            if (!hasZ) continue;
-            hitCols.push(tc);
-            state.bullets.push({
-              x: cc.x + dc*CELLW, y: cc.y - 4,
-              vy: -480, dmg: 30, ice: true, col: tc
-            });
-            fired = true;
+            if (tc < 0 || tc >= COLS) continue;      // 贴边的那一路不存在，就只能少一发
+            cols.push(tc);
+            if (state.zombies.some(z => !z.ally && z.col === tc && z.y < cc.y + CELLH*0.95)) anyZ = true;
           }
-          if (fired){
+          if (anyZ && cols.length){
+            for (let i=0;i<cols.length;i++){
+              state.bullets.push({
+                x: cc.x + (cols[i]-c)*CELLW, y: cc.y - 4,
+                vy: -480, dmg: 30, ice: true, col: cols[i]
+              });
+            }
             p.shootCd = 500; p.flash = 1; SFX.shoot();
-            if (Math.random() < 0.045) fireBurst(p, cc, hitCols, 30, true);
+            if (Math.random() < 0.045) fireBurst(p, cc, cols, 30, true);
           }
           else p.shootCd = 200;
         } else {
@@ -4368,7 +4373,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.14  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.15  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
