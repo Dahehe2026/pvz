@@ -80,6 +80,21 @@ const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripl
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.12', d:'2026.12.01', brief:'奶龙僵尸 · 刀盾喊话', items:[
+    '新增特种僵尸「奶龙僵尸」：第 25 波起出场，圆胖小恐龙造型，脚下一圈金色光环',
+    '奶龙光环覆盖身边 3×3 格：范围内其他僵尸速度 +25%、护甲 +15%，走出范围立即失效',
+    '奶龙本身不算硬，但会让一整群僵尸变快变硬，优先点掉它能明显减压',
+    '刀盾僵尸每隔几秒吼一嗓子「我的刀盾！」，头顶浮出深色喊话气泡'
+  ]},
+  { v:'v3.11', d:'2026.12.01', brief:'学者僵尸 · 步态进化 · 再提速', items:[
+    '新增特种僵尸「学者僵尸」：第 35 波起出场，血厚甲硬，速度是普通僵尸的两倍',
+    '学者僵尸边冲锋边背四年级下册古诗（宿新市徐公店 / 四时田园杂兴 / 清平乐·村居）',
+    '学者头顶浮出墨色背诵框，一句分两行逐字打出，念完换下一句',
+    '学者手里竖捧绿色「语文」课本，戴黑学士帽与圆框眼镜',
+    '学者有 16% 概率发射「文字炮」，700 毫秒飞到落点，命中整株植物直接击毁',
+    '僵尸移速再上调：基础 1.30 倍，第 100 波约 3.2 倍、第 200 波约 4.3 倍',
+    '僵尸步态重做：身体前倾、跨步加大、抬脚落地带重踏起伏，走起来更凶'
+  ]},
   { v:'v3.10', d:'2026.12.01', brief:'僵尸全面加强 · 植物降射速', items:[
     '所有植物射速统一下调 22%，输出明显变慢',
     '僵尸血量成长上调：第 100 波约 6.8 倍血，第 200 波约 11.4 倍血',
@@ -209,6 +224,7 @@ function newGame(){
     dadUsed: false,     // 本关爸爸是否已经来过
     dadPlant: 0,        // 本次爸爸顺手补种了几株
     beams: [],          // 猫尾草的追踪射线
+  textShots: [],      // 学者僵尸射出的文字炮
     shells: [],         // 玉米加农炮的炮弹
     ultraFx: 0,         // 奥特曼出场特效
     ultraBeamFx: 0,     // 动感光波特效
@@ -371,7 +387,7 @@ function hailImpact(x, y){
   let touched = false;
   for (const z of state.zombies){
     if (z.ally) continue;
-    if (Math.hypot(z.x-x, z.y-y) < CELLH*0.50){ z.hp -= 55*(1-(z.armor||0)); z.hurt = 1; touched = true; }
+    if (Math.hypot(z.x-x, z.y-y) < CELLH*0.50){ z.hp -= 55*(1-effArmor(z)); z.hurt = 1; touched = true; }
   }
   for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++){
     const p = state.grid[r][c];
@@ -420,6 +436,68 @@ function doThunder(){
 }
 
 /* ========== 僵尸 ========== */
+/* ===== 学者僵尸背诵的诗句：统编版四年级下册第一单元《古诗词三首》+ 日积月累 ===== */
+const SCHOLAR_POEMS = [
+  '篱落疏疏一径深，树头新绿未成阴',
+  '儿童急走追黄蝶，飞入菜花无处寻',
+  '梅子金黄杏子肥，麦花雪白菜花稀',
+  '日长篱落无人过，惟有蜻蜓蛱蝶飞',
+  '茅檐低小，溪上青青草',
+  '醉里吴音相媚好，白发谁家翁媪',
+  '大儿锄豆溪东，中儿正织鸡笼',
+  '最喜小儿亡赖，溪头卧剥莲蓬',
+  '风雨送春归，飞雪迎春到',
+  '已是悬崖百丈冰，犹有花枝俏',
+  '俏也不争春，只把春来报',
+  '待到山花烂漫时，她在丛中笑'
+];
+/* 文字炮弹丸上的字 */
+const SCHOLAR_CHARS = ['诗','书','字','文','词','墨'];
+
+/* 学者头顶的背诵气泡：一句拆两行，只显示正在念的那一行，逐字打出，贴顶栏不越界 */
+function drawPoemBubble(z){
+  const poem = SCHOLAR_POEMS[(z.poem || 0) % SCHOLAR_POEMS.length];
+  const parts = poem.split('，');
+  const l1 = parts[0] || '', l2 = parts[1] || '';
+  const total = l1.length + l2.length;
+  const cycle = total*120 + 1500;
+  const tt = (state.time + (z.id % 7) * 420) % cycle;
+  const n = Math.max(0, Math.min(total, Math.floor(tt/120)));
+  if (n <= 0) return;
+
+  const second = n > l1.length;
+  const line = second ? l2 : l1;
+  const shown = second ? l2.slice(0, n - l1.length) : l1.slice(0, n);
+
+  ctx.save();
+  ctx.font = '7px -apple-system,"PingFang SC",sans-serif';
+  const w = ctx.measureText(line).width + 9;
+  const h = 15;
+  let by = -46;
+  // 贴着顶栏下沿，绝不钻到顶栏下面去
+  if (z.y + by < TOPBAR + 4) by = TOPBAR + 6 - z.y;
+  const bx = -w/2;
+
+  ctx.fillStyle = 'rgba(24,20,14,0.82)';
+  ctx.beginPath(); ctx.roundRect(bx, by, w, h, 4); ctx.fill();
+  ctx.strokeStyle = 'rgba(214,183,110,0.55)'; ctx.lineWidth = 0.7; ctx.stroke();
+  // 指向头部的小尖
+  const tipY = by + h;
+  ctx.beginPath();
+  ctx.moveTo(-3, tipY - 0.3); ctx.lineTo(3, tipY - 0.3); ctx.lineTo(0, tipY + 3.4);
+  ctx.closePath(); ctx.fillStyle = 'rgba(24,20,14,0.82)'; ctx.fill();
+
+  ctx.fillStyle = '#f3e2b0';
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillText(shown, bx + 4.5, by + h/2 + 0.5);
+  if (n < total){
+    const cur = ctx.measureText(shown).width;
+    ctx.fillStyle = 'rgba(230,196,120,0.95)';
+    ctx.fillRect(bx + 5 + cur, by + h/2 - 3.4, 2.4, 7);
+  }
+  ctx.restore();
+}
+
 const ZTYPES = {
   normal: { hp:200, speed:9.5,  dmg:15, color:'#8a9a72', size:1.0 },
   cone:   { hp:420, speed:9.0,  dmg:15, color:'#7e8f68', size:1.05 },
@@ -443,9 +521,16 @@ const ZTYPES = {
   deepsea:    { hp:3600,  speed:10.6, dmg:34,  color:'#2f6f8f', size:1.34, armor:0.30 },
   /* 点石时空仓：时空舱体外壳，速度最快，血量防御都压普通僵尸一头 */
   timespace:  { hp:3000,  speed:14.2, dmg:30,  color:'#7a5cc4', size:1.26, armor:0.24 },
+  /* 学者：边背四年级下册古诗边冲锋，速度与护甲都是普通僵尸的两倍，低概率发文字炮击毁植物 */
+  scholar:    { hp:1000,  speed:19.0, dmg:20,  color:'#b9a77e', size:1.06, armor:0.10 },
+  /* 奶龙：光环型僵尸，把 3×3 格内的其他僵尸喂饱，速度 +25%、护甲 +15% */
+  nailong:    { hp:900,   speed:10.5, dmg:22,  color:'#f6d55c', size:1.10, armor:0.12 },
   /* 友军：开拖拉机的僵尸，向上冲锋碾压其它僵尸 */
   tractor:    { hp:9999,  speed:17.0, dmg:0,    color:'#ffd54f', size:1.15, ally:true }
 };
+
+/* 有效护甲：自身护甲 + 奶龙光环加成，封顶 68% */
+function effArmor(z){ return Math.min(0.68, (z.armor || 0) + (z.buffArmor || 0)); }
 
 function spawnZombie(){
   const wv = state.wave;
@@ -473,6 +558,10 @@ function spawnZombie(){
   // 两种点石仓：40 关起深海仓，60 关起时空仓
   const dsChance = wv >= 40 ? Math.min(0.16, (wv-39)*0.006) : 0;
   const tsChance = wv >= 60 ? Math.min(0.16, (wv-59)*0.006) : 0;
+  // 学者僵尸：35 关起
+  const schChance = wv >= 35 ? Math.min(0.13, (wv-34)*0.008) : 0;
+  // 奶龙僵尸：25 关起，出场不算多，一只就够带节奏
+  const nlChance = wv >= 25 ? Math.min(0.12, (wv-24)*0.007) : 0;
 
   let acc = 0;
   if (roll < (acc += iChance)) t = 'imp';
@@ -485,6 +574,8 @@ function spawnZombie(){
   else if (roll < (acc += kChance)) t = 'shield';
   else if (roll < (acc += dsChance)) t = 'deepsea';
   else if (roll < (acc += tsChance)) t = 'timespace';
+  else if (roll < (acc += schChance)) t = 'scholar';
+  else if (roll < (acc += nlChance)) t = 'nailong';
   else if (wv >= 4 && roll < (acc += 0.18)) t = 'bucket';
   else if (wv >= 2 && roll < (acc += 0.22)) t = 'cone';
 
@@ -514,7 +605,7 @@ function pushZombie(t, opt){
     x: (opt && opt.x !== undefined) ? opt.x : GRIDX + c*CELLW + CELLW/2 + rnd(-CELLW*0.16, CELLW*0.16),
     hp: zHp,
     maxHp: zHp,
-    speed: t === 'tractor' ? def.speed : def.speed*1.18*(1 + Math.pow(wv, 0.7)*0.045),
+    speed: t === 'tractor' ? def.speed : def.speed*1.30*(1 + Math.pow(wv, 0.7)*0.058),
     dmg: def.dmg,
     size: def.size,
     color: def.color,
@@ -524,8 +615,11 @@ function pushZombie(t, opt){
     zapCd: t === 'newenergy' ? 2600 : 0,
     zapFx: 0,
     armor: Math.min(0.50, (def.armor || 0) + 0.10),   // v3.10：全体僵尸自带 10% 基础护甲，刀盾/点石仓再叠加
-    shootCd: t === 'soldier' ? 1300 : 0,
+    shootCd: t === 'soldier' ? 1300 : (t === 'scholar' ? 2600 : 0),
+    poem: (t === 'scholar') ? Math.floor(Math.random()*SCHOLAR_POEMS.length) : 0,   // 每只学者背的句子不同
     nameT: (t === 'deepsea' || t === 'timespace') ? 2600 : 0,   // 出场时头顶浮出名称的计时
+    buffSpd: 1,                     // 奶龙光环：速度倍率
+    buffArmor: 0,                   // 奶龙光环：附加护甲
     muzzle: 0,                      // 特种兵枪口火光
     jumpCd: 0,                      // 跳高僵尸跳跃冷却
     jumpT: 0,                       // 跳跃动画计时
@@ -723,7 +817,7 @@ function update(dt){
           if (d < bd){ bd = d; best = z; }
         }
         if (best){
-          best.hp -= 70*(1-(best.armor||0)); best.hurt = 1;
+          best.hp -= 70*(1-effArmor(best)); best.hurt = 1;
           state.beams.push({ x1: cc.x, y1: cc.y-12, x2: best.x, y2: best.y, t: 280 });
           burst(best.x, best.y, '#e1bee7', 8, 2.2);
           p.shootCd = 700; p.flash = 1;
@@ -864,7 +958,7 @@ function update(dt){
       if (Math.abs(b.y - zy) < 22 && Math.abs(b.x - z.x) < CELLW*0.55){ hit = z; break; }
     }
     if (hit){
-      hit.hp -= b.dmg*(1-(hit.armor||0));
+      hit.hp -= b.dmg*(1-effArmor(hit));
       hit.hurt = 1;
       SFX.hit();
       if (b.ice) hit.slow = 1600;
@@ -879,6 +973,18 @@ function update(dt){
   }
 
   // 僵尸
+  /* 奶龙光环：3×3 格内的其他僵尸速度 +25%、护甲 +15%（每帧重算，走出范围就失效） */
+  for (const zn of state.zombies){ zn.buffSpd = 1; zn.buffArmor = 0; }
+  for (const nl of state.zombies){
+    if (nl.type !== 'nailong' || nl.hp <= 0) continue;
+    for (const zn of state.zombies){
+      if (zn === nl) continue;
+      if (Math.abs(zn.y - nl.y) < CELLH*1.55 && Math.abs(zn.x - nl.x) < CELLW*1.65){
+        zn.buffSpd = 1.25;
+        zn.buffArmor = 0.15;
+      }
+    }
+  }
   for (let i=state.zombies.length-1;i>=0;i--){
     const z = state.zombies[i];
     if (z.hurt > 0) z.hurt = Math.max(0, z.hurt - dts*3);
@@ -1018,6 +1124,29 @@ function update(dt){
         }
       }
     }
+    // 学者：边背诗边冲锋，较低概率发射文字炮，命中即击毁该列最靠上的植物
+    if (z.type === 'scholar'){
+      z.shootCd -= dt;
+      if (z.shootCd <= 0){
+        z.shootCd = 2600;
+        if (Math.random() < 0.16){
+          let tr = -1;
+          for (let rr=0; rr<ROWS; rr++){
+            if (state.grid[rr][z.col]){ tr = rr; break; }
+          }
+          if (tr >= 0){
+            const cc = cellCenter(tr, z.col);
+            state.textShots.push({
+              sx: z.x, sy: z.y - 16, tx: cc.x, ty: cc.y,
+              col: z.col, row: tr, t: 0,
+              ch: SCHOLAR_CHARS[Math.floor(Math.random()*SCHOLAR_CHARS.length)]
+            });
+            SFX.shoot();
+          }
+        }
+      }
+    }
+
     // 跳高僵尸：跳跃中沿弧线越过一格，落地后继续走
     if (z.type === 'jumper'){
       if (z.jumpT > 0){
@@ -1068,7 +1197,7 @@ function update(dt){
       z.walk += dts*3;
     } else {
       z.eating = null;
-      const spd = z.speed * (z.slow>0 ? 0.45 : 1) * zSpdMul();
+      const spd = z.speed * (z.slow>0 ? 0.45 : 1) * zSpdMul() * (z.buffSpd || 1);
       z.y += spd * dts;
       z.walk += dts*spd*0.28;
     }
@@ -1413,6 +1542,24 @@ function update(dt){
   for (let i=state.beams.length-1;i>=0;i--){
     state.beams[i].t -= dt;
     if (state.beams[i].t <= 0) state.beams.splice(i,1);
+  }
+  // 学者文字炮：700 毫秒飞到目标格，落点有植物就整株击毁
+  for (let i=state.textShots.length-1;i>=0;i--){
+    const s = state.textShots[i];
+    s.t += dt/700;
+    if (s.t >= 1){
+      const pl = state.grid[s.row] ? state.grid[s.row][s.col] : null;
+      if (pl){
+        const cc = cellCenter(s.row, s.col);
+        state.grid[s.row][s.col] = null;
+        state.waveLostPlant = true;
+        burst(cc.x, cc.y, '#e8d9a8', 14, 2.2);
+        SFX.die();
+      } else {
+        burst(s.tx, s.ty, '#cfc08a', 6, 1.4);
+      }
+      state.textShots.splice(i,1);
+    }
   }
   // 玉米加农炮弹飞行与爆炸
   for (let i=state.shells.length-1;i>=0;i--){
@@ -1810,12 +1957,31 @@ function drawShovel(x,y,s,alpha){
 function drawZombie(z){
   const p = { x: z.x, y: z.y };
   const s = z.size * (CELLW/68) * 0.95;
-  const sway = Math.sin(z.walk)*0.12;
+  const sway = Math.sin(z.walk)*0.16;
   ctx.save();
   const jumpLift = (z.type === 'jumper' && z.jumpT > 0) ? -Math.sin((1-z.jumpT)*Math.PI)*CELLH*0.42 : 0;
-  ctx.translate(p.x, p.y + jumpLift);
-  ctx.rotate(sway*0.4);
+  // 重踏起伏：每迈一步身体往下压，走出压迫感
+  const stomp = Math.abs(Math.sin(z.walk*1.6));
+  const bob = stomp*1.6;
+  ctx.translate(p.x, p.y + jumpLift - bob);
+  // 常驻前倾 + 左右甩肩，姿态更凶
+  ctx.rotate(sway*0.55 + 0.10);
   ctx.scale(s,s);
+
+  // 奶龙光环：脚下一圈金色脉冲，标出 3×3 喂养范围
+  if (z.type === 'nailong'){
+    const rr = CELLW*1.5/s;
+    const pulse = 0.55 + 0.45*Math.sin(state.time/320);
+    const glow = ctx.createRadialGradient(0,0,rr*0.2,0,0,rr);
+    glow.addColorStop(0, 'rgba(255,228,120,' + (0.13*pulse).toFixed(3) + ')');
+    glow.addColorStop(0.7, 'rgba(255,205,80,' + (0.09*pulse).toFixed(3) + ')');
+    glow.addColorStop(1, 'rgba(255,196,60,0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath(); ctx.arc(0,0,rr,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,216,96,' + (0.36*pulse).toFixed(2) + ')';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.arc(0,0,rr,0,Math.PI*2); ctx.stroke();
+  }
 
   // 影子
   ctx.fillStyle = 'rgba(0,0,0,0.22)';
@@ -1830,12 +1996,13 @@ function drawZombie(z){
   const c = z.hurt>0 ? '#ffffff' : z.color;
   const dark = z.hurt>0 ? '#dddddd' : (z.ally ? '#b8860b' : '#5f6e4a');
 
-  // 腿
-  ctx.strokeStyle = dark; ctx.lineWidth = 4; ctx.lineCap='round';
-  const legSw = Math.sin(z.walk*1.6)*4;
+  // 腿：整条腿前后摆（不交叉），前迈的那条抬脚
+  ctx.strokeStyle = z.type === 'nailong' ? '#d9a92e' : dark; ctx.lineWidth = 4.6; ctx.lineCap='round';
+  const legSw = Math.sin(z.walk*1.6);
+  const legShift = legSw*3.4;
   ctx.beginPath();
-  ctx.moveTo(-3, 4); ctx.lineTo(-4+legSw*0.5, 14);
-  ctx.moveTo(3, 4); ctx.lineTo(4-legSw*0.5, 14);
+  ctx.moveTo(-3, 3); ctx.lineTo(-4.2 + legShift, 14 - Math.max(0, legSw)*2.4);
+  ctx.moveTo(3, 3);  ctx.lineTo(4.2 + legShift, 14 - Math.max(0, -legSw)*2.4);
   ctx.stroke();
 
   // 身体
@@ -1845,13 +2012,21 @@ function drawZombie(z){
   ctx.fillStyle = 'rgba(70,80,55,0.55)';
   ctx.beginPath(); ctx.moveTo(-7,4); ctx.lineTo(-3,8); ctx.lineTo(1,3); ctx.lineTo(5,8); ctx.lineTo(7,4); ctx.lineTo(7,-2); ctx.lineTo(-7,-2); ctx.closePath(); ctx.fill();
 
-  // 手臂（前伸）
-  ctx.strokeStyle = c; ctx.lineWidth = 4; ctx.lineCap='round';
-  const armSw = Math.sin(z.walk*1.6+1)*3;
-  ctx.beginPath(); ctx.moveTo(-6,-4); ctx.lineTo(-13, -1+armSw); ctx.stroke();
-  ctx.beginPath(); ctx.moveTo(6,-4); ctx.lineTo(13, -3-armSw); ctx.stroke();
+  // 手臂（前伸抓握，幅度加大；奶龙另有小短手，不画这对长臂）
+  if (z.type !== 'nailong'){
+    ctx.strokeStyle = c; ctx.lineWidth = 4.2; ctx.lineCap='round';
+    const armSw = Math.sin(z.walk*1.6+1)*5.5;
+    ctx.beginPath(); ctx.moveTo(-6,-4); ctx.lineTo(-15, -1+armSw); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(6,-4); ctx.lineTo(15, -3-armSw); ctx.stroke();
+    ctx.fillStyle = c;
+    ctx.beginPath(); ctx.arc(-15, -1+armSw, 2.2, 0, Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.arc(15, -3-armSw, 2.2, 0, Math.PI*2); ctx.fill();
+  }
 
-  // 头
+  // 头（随步伐点头，压得更低）
+  const headNod = Math.sin(z.walk*1.6+0.6)*0.9;
+  ctx.save();
+  ctx.translate(0, headNod + 0.6);
   ctx.fillStyle = c; ctx.beginPath(); ctx.arc(0,-13,8,0,Math.PI*2); ctx.fill();
   // 眼窝
   ctx.fillStyle = '#2a3520';
@@ -1859,6 +2034,7 @@ function drawZombie(z){
   // 嘴
   ctx.strokeStyle = '#2a3520'; ctx.lineWidth = 1.4;
   ctx.beginPath(); ctx.moveTo(-3,-9.5); ctx.lineTo(-1,-10.5); ctx.lineTo(1,-9.5); ctx.lineTo(3,-10.5); ctx.stroke();
+  ctx.restore();
 
   // 配件
   if (z.type === 'cone'){
@@ -2006,6 +2182,66 @@ function drawZombie(z){
       ctx.fillStyle = 'rgba(255,255,255,' + (0.7*z.muzzle).toFixed(2) + ')';
       ctx.beginPath(); ctx.arc(30,-9.6,1 + 2*z.muzzle,0,Math.PI*2); ctx.fill();
     }
+  } else if (z.type === 'scholar'){
+    /* 学者：黑学士帽 + 圆框眼镜 + 摊开的线装书，头顶逐字背出四年级下册古诗 */
+    ctx.fillStyle = '#2b2620';
+    ctx.beginPath(); ctx.roundRect(-10.5,-24.5,21,3.4,1.2); ctx.fill();   // 帽檐
+    ctx.beginPath(); ctx.roundRect(-6.4,-32,12.8,8.4,1.6); ctx.fill();    // 帽筒
+    ctx.strokeStyle = '#d9b44a'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(6.6,-31); ctx.quadraticCurveTo(10.4,-27,9.2,-22); ctx.stroke();
+    ctx.fillStyle = '#d9b44a';
+    ctx.beginPath(); ctx.arc(9.2,-21.2,1.7,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.78)'; ctx.lineWidth = 0.95;
+    ctx.beginPath(); ctx.arc(-3.5,-14.6,3.1,0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.arc(3.5,-14.6,3.1,0,Math.PI*2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-0.6,-14.6); ctx.lineTo(0.6,-14.6); ctx.stroke();
+    // 手中语文书：竖捧在胸前，绿皮白字，一眼认得出
+    ctx.save();
+    ctx.translate(4.6,-7.2); ctx.rotate(-0.14);
+    ctx.fillStyle = '#e6dfc8';
+    ctx.beginPath(); ctx.roundRect(-8.2,-9.6,16.4,19.2,1.6); ctx.fill();   // 纸页
+    ctx.fillStyle = '#2f7d5e';
+    ctx.beginPath(); ctx.roundRect(-8.8,-10.2,16.4,19.2,1.6); ctx.fill();   // 封面
+    ctx.fillStyle = '#1d5540';
+    ctx.beginPath(); ctx.roundRect(-8.8,-10.2,2.6,19.2,1.2); ctx.fill();    // 书脊
+    ctx.strokeStyle = 'rgba(255,255,255,0.82)'; ctx.lineWidth = 0.8;
+    ctx.beginPath(); ctx.roundRect(-4.9,-7.8,9.6,10.4,1); ctx.stroke();     // 封面白框
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 5px -apple-system,"PingFang SC",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('语', -0.2, -4.8);
+    ctx.fillText('文', -0.2, 0.4);
+    ctx.fillStyle = 'rgba(255,255,255,0.62)';
+    ctx.fillRect(-4.4, 4.7, 8.6, 1.0);
+    ctx.fillRect(-2.4, 6.7, 4.6, 0.7);
+    ctx.restore();
+    // 头顶背诵气泡
+    drawPoemBubble(z);
+  } else if (z.type === 'nailong'){
+    /* 奶龙：黄色圆胖小恐龙，豆豆眼、腮红、咧嘴露牙，头顶两只小角；脚下一圈金色光环 */
+    ctx.fillStyle = '#f7d64a';
+    ctx.beginPath(); ctx.roundRect(-8.2,-7,16.4,15.4,6); ctx.fill();          // 圆滚滚的身体
+    ctx.fillStyle = '#fff2ab';
+    ctx.beginPath(); ctx.ellipse(0,3.2,5.3,4.8,0,0,Math.PI*2); ctx.fill();     // 浅色肚皮
+    ctx.fillStyle = '#f7d64a';
+    ctx.beginPath(); ctx.arc(0,-13,9.5,0,Math.PI*2); ctx.fill();               // 大圆头
+    ctx.fillStyle = '#e8b93a';                                                 // 头顶两只小角
+    ctx.beginPath(); ctx.moveTo(-4.8,-21.2); ctx.lineTo(-2.7,-25.4); ctx.lineTo(-1.1,-20.8); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(1.1,-20.8); ctx.lineTo(2.7,-25.4); ctx.lineTo(4.8,-21.2); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#2b2417';                                                 // 豆豆眼
+    ctx.beginPath(); ctx.arc(-3.4,-14.4,1.95,0,Math.PI*2); ctx.arc(3.4,-14.4,1.95,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.beginPath(); ctx.arc(-2.85,-15.05,0.68,0,Math.PI*2); ctx.arc(3.95,-15.05,0.68,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,138,110,0.45)';                                  // 腮红
+    ctx.beginPath(); ctx.arc(-6.6,-11,1.8,0,Math.PI*2); ctx.arc(6.6,-11,1.8,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#2b2417'; ctx.lineWidth = 1.3; ctx.lineCap = 'round';   // 咧嘴笑
+    ctx.beginPath(); ctx.arc(0,-12.6,3.7,0.22*Math.PI,0.78*Math.PI); ctx.stroke();
+    ctx.fillStyle = '#ffffff';                                                 // 小门牙
+    ctx.beginPath(); ctx.roundRect(-1.6,-9.9,3.2,1.7,0.6); ctx.fill();
+    ctx.fillStyle = '#f7d64a';                                                 // 两只小短手
+    const naSw = Math.sin(z.walk*1.6+0.8)*1.1;
+    ctx.beginPath(); ctx.ellipse(-8.7,-3+naSw,2.5,3.0,0.32,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(8.7,-3-naSw,2.5,3.0,-0.32,0,Math.PI*2); ctx.fill();
   } else if (z.type === 'jumper'){
     /* 跳高：黄色弹簧腿 + 头顶汗滴 */
     ctx.strokeStyle = '#ffca28'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
@@ -2049,6 +2285,29 @@ function drawZombie(z){
       ctx.beginPath(); ctx.moveTo(6,-6.5); ctx.lineTo(2,-0.5); ctx.lineTo(7.5,5); ctx.stroke();
     }
     ctx.restore();
+    // 嘴里喊话：隔一阵吼一嗓子「我的刀盾！」
+    const shoutT = (state.time + (z.id % 9)*530) % 4800;
+    if (shoutT < 1500){
+      const alpha = shoutT < 220 ? shoutT/220 : (shoutT > 1120 ? Math.max(0, (1500-shoutT)/380) : 1);
+      const txt = '我的刀盾！';
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = 'bold 7px -apple-system,"PingFang SC",sans-serif';
+      const tw = ctx.measureText(txt).width + 10;
+      let by = -42;
+      if (z.y + by*s < TOPBAR + 4) by = (TOPBAR + 6 - z.y)/s;
+      const bx = -tw/2;
+      ctx.fillStyle = 'rgba(38,30,22,0.86)';
+      ctx.beginPath(); ctx.roundRect(bx, by, tw, 14, 3.5); ctx.fill();
+      ctx.strokeStyle = 'rgba(198,156,84,0.72)'; ctx.lineWidth = 0.7; ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-2.6, by+13.6); ctx.lineTo(2.6, by+13.6); ctx.lineTo(0, by+17);
+      ctx.closePath(); ctx.fillStyle = 'rgba(38,30,22,0.86)'; ctx.fill();
+      ctx.fillStyle = '#ffe4a3';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 0, by+7.4);
+      ctx.restore();
+    }
     // 护甲罩光
     if (!broken){
       ctx.strokeStyle = 'rgba(160,215,255,' + (0.16+0.14*Math.sin(state.time/240)).toFixed(2) + ')';
@@ -2290,7 +2549,7 @@ function drawZombie(z){
 
 /* 戴夫出场横幅 */
 /* ===== 通关庆祝：全场角色一起跳舞 ===== */
-const DANCE_Z = ['normal','cone','bucket','imp','newenergy','dancer','athlete','gargantuar','zomboss','snowman','soldier','jumper','shield','deepsea','timespace'];
+const DANCE_Z = ['normal','cone','bucket','imp','newenergy','dancer','athlete','gargantuar','zomboss','snowman','soldier','jumper','shield','deepsea','timespace','scholar'];
 const DANCE_P = ['dave','dora','la','ob'];
 
 function buildDance(){
@@ -3850,6 +4109,25 @@ function draw(){
     ctx.restore();
   }
 
+  // 学者僵尸的文字炮弹丸
+  for (const s of state.textShots){
+    const k = Math.min(1, s.t);
+    const ee = k*k*(3-2*k);
+    const px = s.sx + (s.tx-s.sx)*ee;
+    const py = s.sy + (s.ty-s.sy)*ee - Math.sin(k*Math.PI)*16;
+    ctx.save();
+    const g = ctx.createRadialGradient(px,py,0,px,py,12);
+    g.addColorStop(0,'rgba(255,243,180,0.62)');
+    g.addColorStop(1,'rgba(255,243,180,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(px,py,12,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#fff8d0';
+    ctx.font = 'bold 12px -apple-system,"PingFang SC",sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(s.ch, px, py);
+    ctx.restore();
+  }
+
   // 玉米加农炮弹
   for (const sh of state.shells){
     const p2 = clamp(sh.t/sh.dur, 0, 1);
@@ -3895,7 +4173,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.10  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.12  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
@@ -3904,7 +4182,7 @@ function draw(){
     ctx.fillText('天气：晴 / 雨 / 雪 / 风 / 冰雹　时段：白天 → 傍晚 → 黑夜 → 清晨', W/2, H*0.34+206);
     ctx.fillStyle = 'rgba(255,206,140,0.60)';
     ctx.font = '12px -apple-system,sans-serif';
-    ctx.fillText('共 200 关　·　夜间僵尸移速 +28%、出动更密', W/2, H*0.34+228);
+    ctx.fillText('共 200 关　·　越往后僵尸越硬越快、出动越密', W/2, H*0.34+228);
     ctx.fillText('新增　点石深海仓 / 点石时空仓', W/2, H*0.34+248);
 
     /* ---- 最近三个版本摘要 + 查看全部更新 ---- */
