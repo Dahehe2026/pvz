@@ -5295,6 +5295,57 @@ resize();
 newGame();
 requestAnimationFrame(loop);
 
+
+/* ============ v3.17 真机演示（冻结帧） ============ */
+setTimeout(function(){
+  var mode = (location.search.match(/s=(\w+)/)||[])[1] || 'egg';
+  newGame();
+  started = true;
+  state.phaseBanner = 0;
+  state.sun = 9999;
+  update = function(){};
+  var keys = ['sunflower','peashooter','wallnut','snowpea','tripleice','tomato','egg'];
+  for (var c=0;c<7;c++){
+    state.grid[7][c] = { key:keys[c], r:7, c:c, hp:300, maxHp:300, timer:0, shootCd:0, born:0, flash:0, stun:0, burstGlow:0 };
+  }
+  state.grid[6][1] = { key:'peashooter', r:6, c:1, hp:300, maxHp:300, timer:0, shootCd:0, born:0, flash:0, stun:0, burstGlow:0 };
+  state.grid[6][3] = { key:'egg', r:6, c:3, hp:300, maxHp:300, timer:0, shootCd:0, eggCd:99999, born:0, flash:0, stun:0, burstGlow:0 };
+
+  var cy = GRIDY + (H - CARDH - GRIDY) * 0.46;
+  pushZombie('normal'); var z1 = state.zombies[state.zombies.length-1]; z1.x = W*0.22; z1.y = GRIDY + CELLH*0.6;
+  pushZombie('cone');   var z2 = state.zombies[state.zombies.length-1]; z2.x = W*0.78; z2.y = GRIDY + CELLH*1.8;
+
+  if (mode === 'egg'){
+    state.eggBombs.push({ x:W/2, y:cy, ty:cy, t:110, phase:'burst' });
+    for (var r=0;r<ROWS;r++){
+      var n = (r%2) ? 6 : 5;
+      var yOff = (r - (ROWS-1)/2) * CELLH * 0.55;
+      for (var k=0;k<n;k++){
+        var spread = (k/(n-1) - 0.5) * Math.PI * 1.9;
+        var ang = -Math.PI/2 + spread;
+        var d = CELLW * (0.75 + r*0.16);
+        state.eggShots.push({ row:r, x:W/2 + Math.cos(ang)*d, y:cy + yOff + Math.sin(ang)*d,
+                              vx:Math.cos(ang)*300, vy:Math.sin(ang)*300, dmg:20, life:2000, t:0 });
+      }
+    }
+  } else if (mode === 'plant'){
+    pushZombie('thanos');
+    var tz = state.zombies[state.zombies.length-1];
+    tz.x = W/2; tz.y = H*0.44;
+    var px = cellCenter(7,3).x, py = cellCenter(7,3).y;
+    state.thanosTalk = { phase:'plant', t:0, z:tz, px:px, py:py };
+  } else {
+    pushZombie('thanos');
+    var tz2 = state.zombies[state.zombies.length-1];
+    tz2.x = W/2; tz2.y = H*0.44;
+    state.thanosTalk = { phase:'thanos', t:0, z:tz2, px:W/2, py:cellCenter(7,3).y };
+  }
+  var tip = document.createElement('div');
+  tip.style.cssText = 'position:fixed;left:0;bottom:0;right:0;background:rgba(0,0,0,.55);color:#8f8;font:11px monospace;text-align:center;padding:3px;z-index:99';
+  tip.textContent = 'v3.17 演示 · ' + mode;
+  document.body.appendChild(tip);
+}, 500);
+
 })();
 </script>
 </body>
