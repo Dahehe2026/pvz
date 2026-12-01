@@ -40,7 +40,7 @@ function resize(){
 
 /* ========== 布局 ========== */
 const COLS = 6, ROWS = 8;
-const WMAX = 36;   // v3.17：总波数从 200 缩到 36
+const WMAX = 50;   // v3.18：总波数从 200 缩到 50
 let TOPBAR = 44, CARDH = 78, CELLW = 0, CELLH = 0, GRIDX = 0, GRIDY = 0;
 let SAFE_TOP = 0;             // 顶栏额外上边距（0 = 不加高，靠内容左移避开摄像头挖孔）
 let TBY = 0;                  // 顶栏内容的垂直中心线
@@ -94,6 +94,11 @@ const ATKB = 0.85;    // 一次性爆发植物（玉米炮/辣椒/窝瓜/闪电/
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.18', d:'2026.12.01', brief:'50 关 · 灭霸单数关常驻', items:[
+    '总关卡 36 关 → 50 关，第 50 波压阵僵王',
+    '灭霸不再只蹲第 30 波，改成所有单数关（1、3、5 … 49）都会出现',
+    '灭霸出场不再顶掉本关常规刷怪，它骂完就走，僵尸照常上'
+  ]},
   { v:'v3.17', d:'2026.12.01', brief:'炒鸡蛋 · 36 关 · 灭霸', items:[
     '新增植物「炒鸡蛋」：来自大和和的作文，150 阳光，种下后从家园正中升空，飞到全图中央炸开，360° 撒豌豆，每一横排 5~6 颗',
     '总关卡从 200 关缩到 36 关，打完 36 波直接进胜利界面',
@@ -593,8 +598,8 @@ function spawnZombie(){
   const roll = Math.random();
   let t = 'normal';
 
-  // v3.17：第 30 波灭霸压阵，出场先跟植物对骂
-  if (wv === 30 && state.thanosWave !== wv){
+  // v3.18：所有单数关灭霸都来，出场先跟植物对骂；骂完掉头走人，不真推家
+  if (wv % 2 === 1 && state.thanosWave !== wv && !state.thanosTalk){
     state.thanosWave = wv;
     pushZombie('thanos');
     const tz = state.zombies[state.zombies.length-1];
@@ -614,7 +619,6 @@ function spawnZombie(){
     state.thanosTalk = { phase: 'plant', t: 0, z: tz, px: px, py: py };
     state.shake = 10;
     SFX.boss();
-    return;
   }
 
   // 每 10 关开场必刷 1 只狂暴雪人（两倍体格），每关只来一只
@@ -4737,7 +4741,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.17  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.18  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
