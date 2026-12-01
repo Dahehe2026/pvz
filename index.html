@@ -63,6 +63,8 @@ const PLANTS = {
   snowpea:    { name:'寒冰', cost:175, hp:300,  cd:8000,  color:'#4fc3f7' },
   cherry:     { name:'樱桃', cost:150, hp:300,  cd:22000, color:'#e53935' },
   tripleice:  { name:'三冰', cost:350, hp:300,  cd:16000, color:'#29b6f6' },
+  /* 小西红柿：种在花盆里，每 10 秒从本列召唤一位特殊人物直线冲锋 */
+  tomato:     { name:'小西红柿', cost:125, hp:320, cd:12000, color:'#e8453c' },
   // 以下为爸爸补种专用的特殊植物，平时不出现在卡片栏（爸爸可临时换进卡片栏）
   squash:    { name:'窝瓜',   cost:25,  hp:400,  cd:18000, color:'#8bc34a', special:true },
   tallnut:   { name:'高坚果', cost:50,  hp:8000, cd:22000, color:'#a1887f', special:true },
@@ -76,10 +78,20 @@ const PLANTS = {
   potatomine:{ name:'土豆雷', cost:25,  hp:120,  cd:20000, color:'#c9a227', special:true }
 };
 const SPECIAL_POOL = ['squash','tallnut','jalapeno','cattail','cactus','repeater','gatling','cobcannon'];
-const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripleice'];
+/* 小西红柿召唤池：广志、美伢（蜡笔小新）、胖虎、小夫（哆啦A梦）、派大星、蟹老板（海绵宝宝） */
+const RUNNER_NAMES = ['广志','美伢','胖虎','小夫','派大星','蟹老板'];
+const RUNNER_COLORS = ['#4a6fa5','#e79ab5','#f0922b','#5b8fd6','#ff8fb1','#d94a3d'];
+const PLANT_KEYS = ['sunflower','peashooter','wallnut','snowpea','cherry','tripleice','tomato'];
 
 /* ===== 版本更新日志（开始界面展示摘要，点链接看每版详情）===== */
 const CHANGELOG = [
+  { v:'v3.13', d:'2026.12.01', brief:'小西红柿 · 召唤冲锋', items:[
+    '新增植物「小西红柿」：125 阳光，种在陶土花盆里，红色三颗果子',
+    '每 10 秒从本列召唤一位人物，沿这一列直线向上冲锋',
+    '召唤池六人：广志、美伢、胖虎、小夫、派大星、蟹老板，随机出场',
+    '冲锋撞上僵尸造成 1600 点重击后消失，同一列只打最靠前的一只',
+    '卡片栏从 6 张扩到 7 张，小西红柿单独占一格'
+  ]},
   { v:'v3.12', d:'2026.12.01', brief:'奶龙僵尸 · 刀盾喊话', items:[
     '新增特种僵尸「奶龙僵尸」：第 25 波起出场，圆胖小恐龙造型，脚下一圈金色光环',
     '奶龙光环覆盖身边 3×3 格：范围内其他僵尸速度 +25%、护甲 +15%，走出范围立即失效',
@@ -225,6 +237,7 @@ function newGame(){
     dadPlant: 0,        // 本次爸爸顺手补种了几株
     beams: [],          // 猫尾草的追踪射线
   textShots: [],      // 学者僵尸射出的文字炮
+  runners: [],        // 小西红柿召来的冲锋人物
     shells: [],         // 玉米加农炮的炮弹
     ultraFx: 0,         // 奥特曼出场特效
     ultraBeamFx: 0,     // 动感光波特效
@@ -719,6 +732,21 @@ function update(dt){
         const cc = cellCenter(r,c);
         state.suns.push({ x: cc.x + rnd(-12,12), y: cc.y - 16, vy: 95, life: 12000, val: 25, ground: cc.y + 6 });
         p.flash = 1;
+      }
+    }
+    // 小西红柿：每 10 秒从本列召唤一位特殊人物直线冲锋
+    if (p.key === 'tomato'){
+      if (p.summonCd === undefined) p.summonCd = 6000;
+      p.summonCd -= dt;
+      if (p.summonCd <= 0){
+        p.summonCd = 10000;
+        const ccT = cellCenter(r,c);
+        state.runners.push({
+          x: ccT.x, y: ccT.y - CELLH*0.30, r: r, c: c, t: 0,
+          who: Math.floor(Math.random()*RUNNER_NAMES.length)
+        });
+        p.flash = 1;
+        SFX.shoot();
       }
     }
     // 樱桃炸弹：引信到点，3x3 范围全清
@@ -1538,6 +1566,28 @@ function update(dt){
     if (state.mowerFx[i].t > 900) state.mowerFx.splice(i,1);
   }
 
+  // 小西红柿召唤的冲锋人物：沿本列一路向上，撞到僵尸就造成重击并消失
+  for (let i=state.runners.length-1;i>=0;i--){
+    const rn = state.runners[i];
+    rn.y -= 460*dts;
+    rn.t += dt;
+    let hit = null;
+    for (const z of state.zombies){
+      if (z.ally) continue;
+      if (Math.abs(z.x - rn.x) < CELLW*0.44 && Math.abs(z.y - rn.y) < CELLH*0.36){ hit = z; break; }
+    }
+    if (hit){
+      hit.hp -= 1600;
+      hit.hurt = 1;
+      burst(hit.x, hit.y, '#ff8a80', 14, 3.2);
+      burst(hit.x, hit.y, '#fff1a8', 8, 2.2);
+      SFX.boom();
+      state.runners.splice(i,1);
+      continue;
+    }
+    if (rn.y < TOPBAR - 12 || rn.t > 3200) state.runners.splice(i,1);
+  }
+
   // 猫尾草追踪射线淡出
   for (let i=state.beams.length-1;i>=0;i--){
     state.beams[i].t -= dt;
@@ -1776,6 +1826,125 @@ function drawWallnut(x,y,s,alpha,hpRatio){
 }
 
 /* 特殊植物（爸爸补种专用）绘制 */
+/* 小西红柿：陶土花盆里的一棵红色小番茄，果实三颗 */
+function drawTomato(x,y,s,alpha){
+  ctx.save(); ctx.globalAlpha = alpha; ctx.translate(x,y); ctx.scale(s,s);
+  // 花盆
+  ctx.fillStyle = '#b5623a';
+  ctx.beginPath(); ctx.moveTo(-10.5,-2); ctx.lineTo(10.5,-2); ctx.lineTo(7.8,14); ctx.lineTo(-7.8,14); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(70,32,14,0.30)';
+  ctx.beginPath(); ctx.moveTo(3.4,-2); ctx.lineTo(10.5,-2); ctx.lineTo(7.8,14); ctx.lineTo(4.6,14); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#cf7448';
+  ctx.beginPath(); ctx.roundRect(-12.2,-5.6,24.4,4.6,1.5); ctx.fill();
+  // 土
+  ctx.fillStyle = '#5b3a22';
+  ctx.beginPath(); ctx.ellipse(0,-4.2,9.6,2.8,0,0,Math.PI*2); ctx.fill();
+  // 茎叶
+  ctx.strokeStyle = '#3f8f3a'; ctx.lineWidth = 2.1; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(0,-5); ctx.lineTo(0,-13); ctx.stroke();
+  ctx.fillStyle = '#4caf50';
+  ctx.beginPath(); ctx.ellipse(-5.8,-12.4,4.4,2.5,-0.5,0,Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(5.8,-11.4,4.4,2.5,0.5,0,Math.PI*2); ctx.fill();
+  // 三颗果子
+  const fr = [[-4.4,-17,4.5],[4.2,-16,4.1],[0.2,-20.6,3.3]];
+  for (let i=0;i<fr.length;i++){
+    const fx = fr[i][0], fy = fr[i][1], r0 = fr[i][2];
+    ctx.fillStyle = '#e8453c';
+    ctx.beginPath(); ctx.arc(fx,fy,r0,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.beginPath(); ctx.arc(fx - r0*0.32, fy - r0*0.34, r0*0.30, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#3f8f3a'; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.moveTo(fx, fy-r0); ctx.lineTo(fx+1.4, fy-r0-1.8); ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* 小西红柿召来的冲锋人物：广志 / 美伢 / 胖虎 / 小夫 / 派大星 / 蟹老板 */
+function drawRunner(rn){
+  const s = CELLW/62;
+  ctx.save();
+  ctx.translate(rn.x, rn.y + Math.sin(rn.t/70)*1.2);
+  ctx.scale(s, s);
+  // 身后速度线
+  ctx.strokeStyle = 'rgba(255,255,255,0.34)'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+  for (let i=0;i<3;i++){ ctx.beginPath(); ctx.moveTo(-11-i*3.4, 7+i*4); ctx.lineTo(-11-i*3.4, 13+i*4); ctx.stroke(); }
+  // 脚下影子
+  ctx.fillStyle = 'rgba(0,0,0,0.20)';
+  ctx.beginPath(); ctx.ellipse(0,13,9,3,0,0,Math.PI*2); ctx.fill();
+
+  const k = rn.who;
+  if (k === 4){
+    // 派大星：粉色五角星 + 绿短裤
+    ctx.fillStyle = '#ff8fb1';
+    ctx.beginPath();
+    for (let i=0;i<10;i++){
+      const ang = -Math.PI/2 + i*Math.PI/5;
+      const rad = i%2 ? 4.6 : 12.6;
+      const px = Math.cos(ang)*rad, py = Math.sin(ang)*rad*0.98 - 4;
+      i ? ctx.lineTo(px,py) : ctx.moveTo(px,py);
+    }
+    ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#7ec850';
+    ctx.beginPath(); ctx.roundRect(-5.6, 6.4, 11.2, 4.4, 1.4); ctx.fill();
+    ctx.fillStyle = '#2b2417';
+    ctx.beginPath(); ctx.arc(-3, -7.4, 1.5, 0, Math.PI*2); ctx.arc(3, -7.4, 1.5, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#2b2417'; ctx.lineWidth = 1.1;
+    ctx.beginPath(); ctx.arc(0,-1.4,3.2,0.15*Math.PI,0.85*Math.PI); ctx.stroke();
+  } else if (k === 5){
+    // 蟹老板：红色蟹身 + 两只大钳 + 立起来的眼睛
+    ctx.fillStyle = '#d94a3d';
+    ctx.beginPath(); ctx.ellipse(0,-1,9,8.4,0,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(-10,-4,3.6,5.6,-0.5,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(10,-4,3.6,5.6,0.5,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#ffd9d4';
+    ctx.beginPath(); ctx.ellipse(-10,-4,1.6,3.4,-0.5,0,Math.PI*2); ctx.fill();
+    ctx.beginPath(); ctx.ellipse(10,-4,1.6,3.4,0.5,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#d94a3d'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-3.4,-8); ctx.lineTo(-3.8,-14.4); ctx.moveTo(3.4,-8); ctx.lineTo(3.8,-14.4); ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(-3.9,-15.6,2.4,0,Math.PI*2); ctx.arc(3.9,-15.6,2.4,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#2b2417';
+    ctx.beginPath(); ctx.arc(-3.9,-15.4,1.1,0,Math.PI*2); ctx.arc(3.9,-15.4,1.1,0,Math.PI*2); ctx.fill();
+    ctx.fillStyle = '#7a1f14';
+    ctx.beginPath(); ctx.roundRect(-3.4,1.6,6.8,1.8,0.8); ctx.fill();
+  } else {
+    // 广志 / 美伢 / 胖虎 / 小夫：人形
+    const bulk = (k === 2) ? 1.32 : (k === 1 ? 1.06 : (k === 3 ? 0.86 : 1));
+    const bodyCol = RUNNER_COLORS[k];
+    const hairCol = (k === 1) ? '#8d5a3b' : '#2e2a26';
+    // 腿
+    ctx.strokeStyle = (k === 1) ? '#f0c25c' : '#3b4a63'; ctx.lineWidth = 3; ctx.lineCap='round';
+    ctx.beginPath();
+    ctx.moveTo(-2.6*bulk, 6); ctx.lineTo(-3.4*bulk, 12.4);
+    ctx.moveTo(2.6*bulk, 6);  ctx.lineTo(3.4*bulk, 12.4);
+    ctx.stroke();
+    // 身体
+    ctx.fillStyle = bodyCol;
+    ctx.beginPath(); ctx.roundRect(-6.2*bulk, -6, 12.4*bulk, 13.4, 3.4); ctx.fill();
+    // 头
+    ctx.fillStyle = '#f7d9b8';
+    ctx.beginPath(); ctx.arc(0,-11.4,6.4*bulk,0,Math.PI*2); ctx.fill();
+    // 头发
+    ctx.fillStyle = hairCol;
+    if (k === 1){
+      ctx.beginPath(); ctx.arc(-5.2,-13.6,3.4,0,Math.PI*2); ctx.arc(5.2,-13.6,3.4,0,Math.PI*2); ctx.arc(0,-16.2,4.2,0,Math.PI*2); ctx.fill();
+    } else if (k === 3){
+      ctx.beginPath(); ctx.moveTo(-5,-14); ctx.lineTo(-1.4,-22.4); ctx.lineTo(1.4,-14); ctx.closePath();
+      ctx.moveTo(0.6,-14); ctx.lineTo(3.6,-21.2); ctx.lineTo(5.6,-13.6); ctx.closePath(); ctx.fill();
+    } else {
+      ctx.beginPath(); ctx.arc(0,-11.4,6.5*bulk,Math.PI*1.04,Math.PI*1.96); ctx.fill();
+      ctx.beginPath(); ctx.roundRect(-6.4*bulk,-14.4,12.8*bulk,3.2,1.2); ctx.fill();
+    }
+    // 眼睛
+    ctx.fillStyle = '#2b2417';
+    ctx.beginPath(); ctx.arc(-2.3*bulk,-11.6,1.15,0,Math.PI*2); ctx.arc(2.3*bulk,-11.6,1.15,0,Math.PI*2); ctx.fill();
+    // 张嘴冲刺
+    ctx.strokeStyle = '#2b2417'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(0,-9.2,2.2,0.15*Math.PI,0.85*Math.PI); ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawSpecial(key, x, y, s, alpha, p){
   ctx.save();
   ctx.globalAlpha = alpha;
@@ -3903,6 +4072,7 @@ function drawCards(){
     else if (k==='snowpea') drawShooter(ix,iy,sc*1.10,affordable?1:0.38,true);
     else if (k==='cherry') drawCherry(ix,iy,sc*1.10,affordable?1:0.38,0);
     else if (k==='tripleice') drawTripleIce(ix,iy,sc*1.05,affordable?1:0.38);
+    else if (k==='tomato') drawTomato(ix,iy,sc*1.05,affordable?1:0.38);
     else if (def.special) drawSpecial(k,ix,iy,sc*1.10,affordable?1:0.38,null);
     else drawWallnut(ix,iy,sc*1.05,affordable?1:0.38,1);
 
@@ -4006,6 +4176,7 @@ function draw(){
     else if (p.key === 'snowpea') drawShooter(cc.x, cc.y+bob, s*0.9, alpha, true);
     else if (p.key === 'cherry') drawCherry(cc.x, cc.y+bob, s*0.9, 1, p.flash);
     else if (p.key === 'tripleice') drawTripleIce(cc.x, cc.y+bob, s*0.85, alpha);
+    else if (p.key === 'tomato') drawTomato(cc.x, cc.y+bob, s*0.95, alpha);
     else if (PLANTS[p.key] && PLANTS[p.key].special) drawSpecial(p.key, cc.x, cc.y+bob, s*0.92, alpha, p);
     else drawWallnut(cc.x, cc.y+bob, s*0.88, alpha, p.hp/p.maxHp);
 
@@ -4061,6 +4232,8 @@ function draw(){
 
   // 僵尸
   for (const z of state.zombies) drawZombie(z);
+  // 小西红柿召来的冲锋人物
+  for (const rn of state.runners) drawRunner(rn);
 
   drawDave();
   drawDora();
@@ -4173,7 +4346,7 @@ function draw(){
     ctx.fillText('作者  爸爸和大和和', W/2, H*0.34+128);
     ctx.fillStyle = 'rgba(140,240,160,0.80)';
     ctx.font = 'bold 13px -apple-system,sans-serif';
-    ctx.fillText('版本  v3.12  ·  2026.12.01', W/2, H*0.34+156);
+    ctx.fillText('版本  v3.13  ·  2026.12.01', W/2, H*0.34+156);
     ctx.fillStyle = 'rgba(255,255,255,0.42)';
     ctx.font = '12px -apple-system,sans-serif';
     ctx.fillText('右上角 全屏 按钮可进入全屏，画面更高更完整', W/2, H*0.34+182);
